@@ -1,0 +1,144 @@
+from rest_framework import serializers
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError
+from .models import User
+
+
+class UserSerializer(serializers.ModelSerializer):
+    """
+    Serializer for User model - used for listing and retrieving users.
+    """
+    
+    class Meta:
+        model = User
+        fields = [
+            'user_id', 'name', 'email', 'phone', 'role', 
+            'is_active', 'created_at', 'updated_at'
+        ]
+        read_only_fields = ['user_id', 'created_at', 'updated_at']
+
+
+class UserCreateSerializer(serializers.ModelSerializer):
+    """
+    Serializer for creating new users.
+    Includes password validation and role assignment.
+    """
+    password = serializers.CharField(
+        write_only=True,
+        required=True,
+        help_text="User password"
+    )
+    password_confirm = serializers.CharField(
+        write_only=True,
+        required=True,
+        help_text="Password confirmation"
+    )
+    
+    class Meta:
+        model = User
+        fields = [
+            'name', 'email', 'phone', 'role', 
+            'password', 'password_confirm', 'is_active'
+        ]
+    
+    def validate(self, attrs):
+        """
+        Validate password confirmation and password strength.
+        """
+        if attrs['password'] != attrs['password_confirm']:
+            raise serializers.ValidationError(
+                {"password_confirm": "Password fields didn't match."}
+            )
+        
+        # Validate password strength
+        try:
+            validate_password(attrs['password'])
+        except ValidationError as e:
+            raise serializers.ValidationError({"password": e.messages})
+        
+        # Remove password_confirm as it's not needed for creation
+        attrs.pop('password_confirm', None)
+        return attrs
+    
+    def validate_email(self, value):
+        """
+        Validate email uniqueness.
+        """
+        if User.objects.filter(email=value).exists():
+            raise serializers.ValidationError("A user with this email already exists.")
+        return value
+    
+    def create(self, validated_data):
+        """
+        Create and return a new User instance with encrypted password.
+        """
+        password = validated_data.pop('password')
+        user = User(**validated_data)
+        user.set_password(password)
+        user.save()
+        return user
+
+
+class UserUpdateSerializer(serializers.ModelSerializer):
+    """
+    Serializer for updating existing users.
+    Password updates are handled separately.
+    """
+    
+    class Meta:
+        model = User
+        fields = ['name', 'email', 'phone', 'role', 'is_active']
+    
+    def validate_email(self, value):
+        """
+        Validate email uniqueness for updates.
+        """
+        user = self.instance
+        if User.objects.filter(email=value).exclude(user_id=user.user_id).exists():
+            raise serializers.ValidationError("A user with this email already exists.")
+        return value
+
+
+class PasswordChangeSerializer(serializers.Serializer):
+    """
+    Serializer for changing user passwords.
+    """
+    old_password = serializers.CharField(required=True)
+    new_password = serializers.CharField(required=True)
+    new_password_confirm = serializers.CharField(required=True)
+    
+    def validate(self, attrs):
+        """
+        Validate old password and new password confirmation.
+        """
+        if attrs['new_password'] != attrs['new_password_confirm']:
+            raise serializers.ValidationError(
+                {"new_password_confirm": "New password fields didn't match."}
+            )
+        
+        # Validate new password strength
+        try:
+            validate_password(attrs['new_password'])
+        except ValidationError as e:
+            raise serializers.ValidationError({"new_password": e.messages})
+        
+        return attrs
+    
+    def validate_old_password(self, value):
+        """
+        Validate that old password is correct.
+        """
+        user = self.context['request'].user
+        if not user.check_password(value):
+            raise serializers.ValidationError("Old password is incorrect.")
+        return value
+
+
+class UserListSerializer(serializers.ModelSerializer):
+    """
+    Minimal serializer for user listings with essential information only.
+    """
+    
+    class Meta:
+        model = User
+        fields = ['user_id', 'name', 'email', 'role', 'is_active', 'created_at'] 

@@ -12,6 +12,7 @@ urlpatterns = [
     path('api/v1/suppliers/', include('apps.suppliers.urls')),
     path('api/v1/products/', include('apps.products.urls')),
     path('api/v1/purchase-orders/', include('apps.purchase_orders.urls')),
+    path('api/v1/order-items/', include('apps.purchase_orders.item_urls')),
     path('api/v1/weight-bridge/', include('apps.weight_bridge.urls')),
 ]
 

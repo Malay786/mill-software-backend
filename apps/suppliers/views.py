@@ -72,14 +72,7 @@ class SupplierViewSet(viewsets.ModelViewSet):
         
         return Response({
             'success': True,
-            'data': {
-                'results': response.data['results'],
-                'count': response.data['count'],
-                'next': response.data['next'],
-                'previous': response.data['previous'],
-                'page_size': self.paginate_queryset(self.get_queryset()).paginator.per_page if self.paginate_queryset(self.get_queryset()) else None,
-                'total_pages': response.data['count'] // self.paginate_queryset(self.get_queryset()).paginator.per_page + (1 if response.data['count'] % self.paginate_queryset(self.get_queryset()).paginator.per_page > 0 else 0) if self.paginate_queryset(self.get_queryset()) else 1
-            }
+            'data': response.data
         })
     
     def retrieve(self, request, *args, **kwargs):

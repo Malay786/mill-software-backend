@@ -14,6 +14,7 @@ urlpatterns = [
     path('api/v1/purchase-orders/', include('apps.purchase_orders.urls')),
     path('api/v1/order-items/', include('apps.purchase_orders.item_urls')),
     path('api/v1/weight-bridge/', include('apps.weight_bridge.urls')),
+    path('api/v1/', include('apps.ocr_processing.urls')),
 ]
 
 if settings.DEBUG:

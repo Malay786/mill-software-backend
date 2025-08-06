@@ -36,6 +36,7 @@ INSTALLED_APPS = [
     'apps.products',
     'apps.purchase_orders',
     'apps.weight_bridge',
+    'apps.ocr_processing',
 ]
 
 MIDDLEWARE = [
@@ -153,13 +154,21 @@ SIMPLE_JWT = {
 
 # CORS settings
 CORS_ALLOWED_ORIGINS = [
+    "http://172.21.224.39:8000",
     "http://localhost:3000",
     "http://127.0.0.1:3000",
     "http://localhost:8080",
     "http://127.0.0.1:8080",
 ]
-
+ALLOWED_HOSTS=['172.21.224.39']
 CORS_ALLOW_CREDENTIALS = True
 
 # Custom User Model
-AUTH_USER_MODEL = 'users.User' 
+AUTH_USER_MODEL = 'users.User'
+
+# Gemini AI Configuration
+GEMINI_API_KEY = config('GEMINI_API_KEY', default='')
+
+# Media files configuration (for document uploads)
+MEDIA_URL = '/media/'
+MEDIA_ROOT = BASE_DIR / 'media' 

@@ -7,594 +7,625 @@ from rest_framework.parsers import MultiPartParser, FormParser
 from django.shortcuts import get_object_or_404
 from django.db import transaction
 import time
+import uuid
 
-from .models import (
-    DocumentScan, BillScan, NineHourScan, GatePassScan, 
-    AnuyogPatraScan, DocumentComparison, DocumentType, ProcessingStatus
-)
+from .models import OCRSession, OCRProcessingLog, DocumentType, ProcessingStatus
 from .serializers import (
-    DocumentScanSerializer, BillScanSerializer, NineHourScanSerializer,
-    GatePassScanSerializer, AnuyogPatraScanSerializer, DocumentUploadSerializer,
-    DocumentValidationSerializer, DocumentComparisonSerializer, ComparisonRequestSerializer,
-    QuickScanResponseSerializer, ProcessingStatusSerializer
+    OCRSessionSerializer, OCRProcessingLogSerializer, DocumentUploadSerializer,
+    OCRSessionDataSerializer, DocumentDataSerializer, ValidationRequestSerializer,
+    WeightBridgeEntryRequestSerializer, ValidationResultsSerializer,
+    WeightBridgeDataSerializer, ProcessingStatusSerializer,
+    QuickScanResponseSerializer, SessionSummarySerializer
 )
 from .gemini_service import GeminiOCRService
+from .redis_service import OCRRedisService, OCRDataStatus
+from .validation_service import OCRValidationService
+from django.contrib.auth import get_user_model
+
+User = get_user_model()
 
 
 class OCRProcessingViewSet(viewsets.ModelViewSet):
     """
-    ViewSet for OCR document processing operations
+    ViewSet for OCR document processing operations using Redis cache
     """
-    queryset = DocumentScan.objects.all()
-    serializer_class = DocumentScanSerializer
+    queryset = OCRSession.objects.all()
+    serializer_class = OCRSessionSerializer
     permission_classes = [IsAuthenticated]
     parser_classes = [MultiPartParser, FormParser]
     
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.redis_service = OCRRedisService()
+        self.validation_service = OCRValidationService()
+        self.gemini_service = GeminiOCRService()
+    
     def get_queryset(self):
-        """Filter documents by user if not admin"""
+        """Filter sessions by user if not admin"""
         queryset = super().get_queryset()
         if not self.request.user.role == 'ADMIN':
             queryset = queryset.filter(uploaded_by=self.request.user)
         return queryset
     
-    @action(detail=False, methods=['post'], url_path='scan-bill')
+    @action(detail=False, methods=['post'], url_path='create-session')
+    def create_session(self, request):
+        """
+        Create a new OCR processing session (vehicle number will be extracted from bill)
+        """
+        try:
+            # Create session in Redis without vehicle number initially
+            session_id = self.redis_service.create_ocr_session(None, request.user)
+            
+            # Create session record in database for tracking
+            session = OCRSession.objects.create(
+                session_id=session_id,
+                vehicle_number=None,  # Will be updated after bill scan
+                uploaded_by=request.user,
+                status=ProcessingStatus.UPLOADED
+            )
+            
+            # Log the activity
+            OCRProcessingLog.objects.create(
+                session_id=session_id,
+                activity_type='session_created',
+                status=ProcessingStatus.UPLOADED,
+                success=True
+            )
+            
+            return Response({
+                'success': True,
+                'message': 'OCR session created successfully. Please scan bill document first to extract vehicle number.',
+                'data': {
+                    'session_id': session_id,
+                    'vehicle_number': None,
+                    'status': ProcessingStatus.UPLOADED,
+                    'next_step': 'Scan bill document to extract vehicle number'
+                }
+            }, status=status.HTTP_201_CREATED)
+            
+        except Exception as e:
+            return Response({
+                'success': False,
+                'error': f'Session creation failed: {str(e)}'
+            }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+    
+    # ==================== BILL SCANNING ENDPOINTS ====================
+    
+    @action(detail=False, methods=['post'], url_path='scan/bill')
     def scan_bill(self, request):
         """
-        Scan and process Bill document
+        Scan and extract bill data (Page 1)
         """
-        start_time = time.time()
-        
-        serializer = DocumentUploadSerializer(data=request.data)
-        if not serializer.is_valid():
-            return Response({
-                'success': False,
-                'error': 'Invalid upload data',
-                'details': serializer.errors
-            }, status=status.HTTP_400_BAD_REQUEST)
-        
-        # Validate document type
-        if serializer.validated_data['document_type'] != DocumentType.BILL:
-            return Response({
-                'success': False,
-                'error': 'Document type must be BILL for this endpoint'
-            }, status=status.HTTP_400_BAD_REQUEST)
-        
-        try:
-            with transaction.atomic():
-                # Create DocumentScan record
-                document_scan = DocumentScan.objects.create(
-                    document_type=DocumentType.BILL,
-                    uploaded_by=request.user,
-                    original_image=serializer.validated_data['image'],
-                    status=ProcessingStatus.PROCESSING,
-                    processing_started_at=timezone.now()
-                )
-                
-                # Process with Gemini AI
-                gemini_service = GeminiOCRService()
-                result = gemini_service.process_bill_document(serializer.validated_data['image'])
-                
-                if result['success']:
-                    # Update document scan with results
-                    document_scan.extracted_data = result['data']
-                    document_scan.confidence_score = result['confidence_score']
-                    document_scan.status = ProcessingStatus.COMPLETED
-                    document_scan.processing_completed_at = timezone.now()
-                    document_scan.save()
-                    
-                    # Create BillScan record
-                    bill_data = result['data']
-                    bill_scan = BillScan.objects.create(
-                        document_scan=document_scan,
-                        supplier_name=bill_data.get('supplier_name', ''),
-                        receiver_name=bill_data.get('receiver_name', ''),
-                        quantity=bill_data.get('quantity'),
-                        bag_count=bill_data.get('bag_count'),
-                        hsn_code=bill_data.get('hsn_code', ''),
-                        rate=bill_data.get('rate'),
-                        value_of_supply=bill_data.get('value_of_supply'),
-                        product_name=bill_data.get('product_name', ''),
-                        vehicle_number=bill_data.get('vehicle_number', ''),
-                        sender_gst_number=bill_data.get('sender_gst_number', ''),
-                        receiver_gst_number=bill_data.get('receiver_gst_number', ''),
-                        state=bill_data.get('state', ''),
-                        scanned_weight=bill_data.get('scanned_weight')
-                    )
-                    
-                    processing_time = time.time() - start_time
-                    
-                    return Response({
-                        'success': True,
-                        'message': 'Bill processed successfully',
-                        'data': {
-                            'scan_id': document_scan.scan_id,
-                            'document_type': document_scan.document_type,
-                            'status': document_scan.status,
-                            'confidence_score': document_scan.confidence_score,
-                            'extracted_data': document_scan.extracted_data,
-                            'processing_time': round(processing_time, 2),
-                            'validation_required': document_scan.confidence_score < 85,
-                            'detailed_results': BillScanSerializer(bill_scan).data
-                        }
-                    }, status=status.HTTP_201_CREATED)
-                
-                else:
-                    # Update with error status
-                    document_scan.status = ProcessingStatus.FAILED
-                    document_scan.validation_errors = [result['error']]
-                    document_scan.processing_completed_at = timezone.now()
-                    document_scan.save()
-                    
-                    return Response({
-                        'success': False,
-                        'error': 'OCR processing failed',
-                        'details': result['error']
-                    }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
-                    
-        except Exception as e:
-            return Response({
-                'success': False,
-                'error': f'Document processing failed: {str(e)}'
-            }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        return self._process_document(request, DocumentType.BILL, 'bill')
     
-    @action(detail=False, methods=['post'], url_path='scan-nine-hour')
+    @action(detail=False, methods=['post'], url_path='validate/bill')
+    def validate_bill(self, request):
+        """
+        Validate extracted bill data
+        """
+        return self._validate_document(request, DocumentType.BILL)
+    
+    @action(detail=False, methods=['post'], url_path='save/bill')
+    def save_bill(self, request):
+        """
+        Temporarily save bill data
+        """
+        return self._save_document(request, DocumentType.BILL)
+    
+    # ==================== 9-HOUR DOCUMENT ENDPOINTS ====================
+    
+    @action(detail=False, methods=['post'], url_path='scan/nine-hour')
     def scan_nine_hour(self, request):
         """
-        Scan and process 9-Hour document
+        Scan and extract 9-hour data (Page 2)
         """
-        start_time = time.time()
-        
-        serializer = DocumentUploadSerializer(data=request.data)
-        if not serializer.is_valid():
-            return Response({
-                'success': False,
-                'error': 'Invalid upload data',
-                'details': serializer.errors
-            }, status=status.HTTP_400_BAD_REQUEST)
-        
-        if serializer.validated_data['document_type'] != DocumentType.NINE_HOUR:
-            return Response({
-                'success': False,
-                'error': 'Document type must be NINE_HOUR for this endpoint'
-            }, status=status.HTTP_400_BAD_REQUEST)
-        
-        try:
-            with transaction.atomic():
-                document_scan = DocumentScan.objects.create(
-                    document_type=DocumentType.NINE_HOUR,
-                    uploaded_by=request.user,
-                    original_image=serializer.validated_data['image'],
-                    status=ProcessingStatus.PROCESSING,
-                    processing_started_at=timezone.now()
-                )
-                
-                gemini_service = GeminiOCRService()
-                result = gemini_service.process_nine_hour_document(serializer.validated_data['image'])
-                
-                if result['success']:
-                    document_scan.extracted_data = result['data']
-                    document_scan.confidence_score = result['confidence_score']
-                    document_scan.status = ProcessingStatus.COMPLETED
-                    document_scan.processing_completed_at = timezone.now()
-                    document_scan.save()
-                    
-                    nine_hour_data = result['data']
-                    nine_hour_scan = NineHourScan.objects.create(
-                        document_scan=document_scan,
-                        supplier_name=nine_hour_data.get('supplier_name', ''),
-                        receiver_name=nine_hour_data.get('receiver_name', ''),
-                        rate=nine_hour_data.get('rate'),
-                        total_amount=nine_hour_data.get('total_amount'),
-                        sender_mandi_license=nine_hour_data.get('sender_mandi_license', ''),
-                        receiver_mandi_license=nine_hour_data.get('receiver_mandi_license', ''),
-                        weight=nine_hour_data.get('weight')
-                    )
-                    
-                    processing_time = time.time() - start_time
-                    
-                    return Response({
-                        'success': True,
-                        'message': '9-Hour document processed successfully',
-                        'data': {
-                            'scan_id': document_scan.scan_id,
-                            'document_type': document_scan.document_type,
-                            'status': document_scan.status,
-                            'confidence_score': document_scan.confidence_score,
-                            'extracted_data': document_scan.extracted_data,
-                            'processing_time': round(processing_time, 2),
-                            'validation_required': document_scan.confidence_score < 85,
-                            'detailed_results': NineHourScanSerializer(nine_hour_scan).data
-                        }
-                    }, status=status.HTTP_201_CREATED)
-                
-                else:
-                    document_scan.status = ProcessingStatus.FAILED
-                    document_scan.validation_errors = [result['error']]
-                    document_scan.processing_completed_at = timezone.now()
-                    document_scan.save()
-                    
-                    return Response({
-                        'success': False,
-                        'error': 'OCR processing failed',
-                        'details': result['error']
-                    }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
-                    
-        except Exception as e:
-            return Response({
-                'success': False,
-                'error': f'Document processing failed: {str(e)}'
-            }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        return self._process_document(request, DocumentType.NINE_HOUR, 'nine_hour')
     
-    @action(detail=False, methods=['post'], url_path='scan-gate-pass')
+    @action(detail=False, methods=['post'], url_path='validate/nine-hour')
+    def validate_nine_hour(self, request):
+        """
+        Validate extracted 9-hour data
+        """
+        return self._validate_document(request, DocumentType.NINE_HOUR)
+    
+    @action(detail=False, methods=['post'], url_path='save/nine-hour')
+    def save_nine_hour(self, request):
+        """
+        Temporarily save 9-hour data
+        """
+        return self._save_document(request, DocumentType.NINE_HOUR)
+    
+    # ==================== GATE PASS ENDPOINTS ====================
+    
+    @action(detail=False, methods=['post'], url_path='scan/gate-pass')
     def scan_gate_pass(self, request):
         """
-        Scan and process Gate Pass document
+        Scan and extract gate pass data (Page 3)
         """
-        start_time = time.time()
-        
-        serializer = DocumentUploadSerializer(data=request.data)
-        if not serializer.is_valid():
-            return Response({
-                'success': False,
-                'error': 'Invalid upload data',
-                'details': serializer.errors
-            }, status=status.HTTP_400_BAD_REQUEST)
-        
-        if serializer.validated_data['document_type'] != DocumentType.GATE_PASS:
-            return Response({
-                'success': False,
-                'error': 'Document type must be GATE_PASS for this endpoint'
-            }, status=status.HTTP_400_BAD_REQUEST)
-        
-        try:
-            with transaction.atomic():
-                document_scan = DocumentScan.objects.create(
-                    document_type=DocumentType.GATE_PASS,
-                    uploaded_by=request.user,
-                    original_image=serializer.validated_data['image'],
-                    status=ProcessingStatus.PROCESSING,
-                    processing_started_at=timezone.now()
-                )
-                
-                gemini_service = GeminiOCRService()
-                result = gemini_service.process_gate_pass_document(serializer.validated_data['image'])
-                
-                if result['success']:
-                    document_scan.extracted_data = result['data']
-                    document_scan.confidence_score = result['confidence_score']
-                    document_scan.status = ProcessingStatus.COMPLETED
-                    document_scan.processing_completed_at = timezone.now()
-                    document_scan.save()
-                    
-                    gate_pass_data = result['data']
-                    gate_pass_scan = GatePassScan.objects.create(
-                        document_scan=document_scan,
-                        supplier_name=gate_pass_data.get('supplier_name', ''),
-                        receiver_name=gate_pass_data.get('receiver_name', ''),
-                        rate=gate_pass_data.get('rate'),
-                        total_amount=gate_pass_data.get('total_amount'),
-                        product_name=gate_pass_data.get('product_name', ''),
-                        vehicle_number=gate_pass_data.get('vehicle_number', ''),
-                        weight=gate_pass_data.get('weight'),
-                        bag_count=gate_pass_data.get('bag_count')
-                    )
-                    
-                    processing_time = time.time() - start_time
-                    
-                    return Response({
-                        'success': True,
-                        'message': 'Gate Pass processed successfully',
-                        'data': {
-                            'scan_id': document_scan.scan_id,
-                            'document_type': document_scan.document_type,
-                            'status': document_scan.status,
-                            'confidence_score': document_scan.confidence_score,
-                            'extracted_data': document_scan.extracted_data,
-                            'processing_time': round(processing_time, 2),
-                            'validation_required': document_scan.confidence_score < 85,
-                            'detailed_results': GatePassScanSerializer(gate_pass_scan).data
-                        }
-                    }, status=status.HTTP_201_CREATED)
-                
-                else:
-                    document_scan.status = ProcessingStatus.FAILED
-                    document_scan.validation_errors = [result['error']]
-                    document_scan.processing_completed_at = timezone.now()
-                    document_scan.save()
-                    
-                    return Response({
-                        'success': False,
-                        'error': 'OCR processing failed',
-                        'details': result['error']
-                    }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
-                    
-        except Exception as e:
-            return Response({
-                'success': False,
-                'error': f'Document processing failed: {str(e)}'
-            }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        return self._process_document(request, DocumentType.GATE_PASS, 'gate_pass')
     
-    @action(detail=False, methods=['post'], url_path='scan-anuyog-patra')
+    @action(detail=False, methods=['post'], url_path='validate/gate-pass')
+    def validate_gate_pass(self, request):
+        """
+        Validate extracted gate pass data
+        """
+        return self._validate_document(request, DocumentType.GATE_PASS)
+    
+    @action(detail=False, methods=['post'], url_path='save/gate-pass')
+    def save_gate_pass(self, request):
+        """
+        Temporarily save gate pass data
+        """
+        return self._save_document(request, DocumentType.GATE_PASS)
+    
+    # ==================== ANUYOG PATRA ENDPOINTS ====================
+    
+    @action(detail=False, methods=['post'], url_path='scan/anuyog-patra')
     def scan_anuyog_patra(self, request):
         """
-        Scan and process Anuyog Patra document
+        Scan and extract anuyog patra data (Page 4)
         """
-        start_time = time.time()
-        
-        serializer = DocumentUploadSerializer(data=request.data)
-        if not serializer.is_valid():
-            return Response({
-                'success': False,
-                'error': 'Invalid upload data',
-                'details': serializer.errors
-            }, status=status.HTTP_400_BAD_REQUEST)
-        
-        if serializer.validated_data['document_type'] != DocumentType.ANUYOG_PATRA:
-            return Response({
-                'success': False,
-                'error': 'Document type must be ANUYOG_PATRA for this endpoint'
-            }, status=status.HTTP_400_BAD_REQUEST)
-        
+        return self._process_document(request, DocumentType.ANUYOG_PATRA, 'anuyog_patra')
+    
+    @action(detail=False, methods=['post'], url_path='validate/anuyog-patra')
+    def validate_anuyog_patra(self, request):
+        """
+        Validate extracted anuyog patra data
+        """
+        return self._validate_document(request, DocumentType.ANUYOG_PATRA)
+    
+    @action(detail=False, methods=['post'], url_path='save/anuyog-patra')
+    def save_anuyog_patra(self, request):
+        """
+        Temporarily save anuyog patra data
+        """
+        return self._save_document(request, DocumentType.ANUYOG_PATRA)
+    
+    # ==================== SESSION MANAGEMENT ENDPOINTS ====================
+    
+    @action(detail=False, methods=['get'], url_path='sessions')
+    def get_sessions(self, request):
+        """
+        Get active document sessions
+        """
         try:
-            with transaction.atomic():
-                document_scan = DocumentScan.objects.create(
-                    document_type=DocumentType.ANUYOG_PATRA,
-                    uploaded_by=request.user,
-                    original_image=serializer.validated_data['image'],
-                    status=ProcessingStatus.PROCESSING,
-                    processing_started_at=timezone.now()
-                )
-                
-                gemini_service = GeminiOCRService()
-                result = gemini_service.process_anuyog_patra_document(serializer.validated_data['image'])
-                
-                if result['success']:
-                    document_scan.extracted_data = result['data']
-                    document_scan.confidence_score = result['confidence_score']
-                    document_scan.status = ProcessingStatus.COMPLETED
-                    document_scan.processing_completed_at = timezone.now()
-                    document_scan.save()
-                    
-                    anuyog_data = result['data']
-                    anuyog_scan = AnuyogPatraScan.objects.create(
-                        document_scan=document_scan,
-                        supplier_name=anuyog_data.get('supplier_name', ''),
-                        receiver_name=anuyog_data.get('receiver_name', ''),
-                        reference_number=anuyog_data.get('reference_number', ''),
-                        date_issued=anuyog_data.get('date_issued'),
-                        additional_data=anuyog_data.get('additional_data', {})
-                    )
-                    
-                    processing_time = time.time() - start_time
-                    
-                    return Response({
-                        'success': True,
-                        'message': 'Anuyog Patra processed successfully',
-                        'data': {
-                            'scan_id': document_scan.scan_id,
-                            'document_type': document_scan.document_type,
-                            'status': document_scan.status,
-                            'confidence_score': document_scan.confidence_score,
-                            'extracted_data': document_scan.extracted_data,
-                            'processing_time': round(processing_time, 2),
-                            'validation_required': document_scan.confidence_score < 85,
-                            'detailed_results': AnuyogPatraScanSerializer(anuyog_scan).data
-                        }
-                    }, status=status.HTTP_201_CREATED)
-                
-                else:
-                    document_scan.status = ProcessingStatus.FAILED
-                    document_scan.validation_errors = [result['error']]
-                    document_scan.processing_completed_at = timezone.now()
-                    document_scan.save()
-                    
-                    return Response({
-                        'success': False,
-                        'error': 'OCR processing failed',
-                        'details': result['error']
-                    }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
-                    
+            sessions = OCRSession.objects.filter(
+                uploaded_by=request.user,
+                status__in=[ProcessingStatus.UPLOADED, ProcessingStatus.PROCESSING, ProcessingStatus.COMPLETED]
+            ).order_by('-created_at')
+            
+            serializer = OCRSessionSerializer(sessions, many=True)
+            return Response({
+                'success': True,
+                'data': serializer.data
+            }, status=status.HTTP_200_OK)
+            
         except Exception as e:
             return Response({
                 'success': False,
-                'error': f'Document processing failed: {str(e)}'
+                'error': f'Failed to get sessions: {str(e)}'
             }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+    
+    @action(detail=True, methods=['get'], url_path='session-details')
+    def get_session_details(self, request, pk=None):
+        """
+        Get session details with all document data
+        """
+        session = self.get_object()
+        session_id = session.session_id
+        
+        try:
+            session_data = self.redis_service.get_session_data(session_id)
+            
+            if session_data:
+                return Response({
+                    'success': True,
+                    'data': session_data
+                }, status=status.HTTP_200_OK)
+            else:
+                return Response({
+                    'success': False,
+                    'error': 'Session data not found'
+                }, status=status.HTTP_404_NOT_FOUND)
+                
+        except Exception as e:
+            return Response({
+                'success': False,
+                'error': f'Failed to retrieve session data: {str(e)}'
+            }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+    
+    @action(detail=True, methods=['delete'], url_path='discard-session')
+    def discard_session(self, request, pk=None):
+        """
+        Discard document session
+        """
+        session = self.get_object()
+        session_id = session.session_id
+        
+        try:
+            # Delete from Redis
+            success = self.redis_service.delete_session(session_id)
+            
+            if success:
+                # Delete from database
+                session.delete()
+                
+                return Response({
+                    'success': True,
+                    'message': 'Session discarded successfully'
+                }, status=status.HTTP_200_OK)
+            else:
+                return Response({
+                    'success': False,
+                    'error': 'Failed to discard session'
+                }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+                
+        except Exception as e:
+            return Response({
+                'success': False,
+                'error': f'Session discard failed: {str(e)}'
+            }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+    
+    # ==================== WEIGHT BRIDGE ENDPOINTS ====================
     
     @action(detail=False, methods=['post'], url_path='compare-documents')
     def compare_documents(self, request):
         """
-        Compare two documents and return matching/mismatching fields
+        Compare all scanned documents (Page 5)
         """
-        serializer = ComparisonRequestSerializer(data=request.data)
-        if not serializer.is_valid():
+        session_id = request.data.get('session_id')
+        if not session_id:
             return Response({
                 'success': False,
-                'error': 'Invalid comparison request',
-                'details': serializer.errors
+                'error': 'Session ID is required'
             }, status=status.HTTP_400_BAD_REQUEST)
         
         try:
-            # Get document scans
-            scan1 = get_object_or_404(DocumentScan, scan_id=serializer.validated_data['scan_id_1'])
-            scan2 = get_object_or_404(DocumentScan, scan_id=serializer.validated_data['scan_id_2'])
+            # Validate session
+            validation_result = self.validation_service.validate_session(session_id, request.user)
             
-            # Verify document types match the request
-            if scan1.document_type != serializer.validated_data['document_type_1']:
+            if validation_result['success']:
+                return Response({
+                    'success': True,
+                    'message': 'Document comparison completed successfully',
+                    'data': validation_result['validation_results']
+                }, status=status.HTTP_200_OK)
+            else:
                 return Response({
                     'success': False,
-                    'error': f'Document 1 type mismatch. Expected {serializer.validated_data["document_type_1"]}, got {scan1.document_type}'
+                    'error': validation_result['error']
                 }, status=status.HTTP_400_BAD_REQUEST)
-            
-            if scan2.document_type != serializer.validated_data['document_type_2']:
-                return Response({
-                    'success': False,
-                    'error': f'Document 2 type mismatch. Expected {serializer.validated_data["document_type_2"]}, got {scan2.document_type}'
-                }, status=status.HTTP_400_BAD_REQUEST)
-            
-            # Define comparison fields based on document types
-            comparison_fields = self._get_comparison_fields(scan1.document_type, scan2.document_type)
-            
-            # Perform comparison
-            gemini_service = GeminiOCRService()
-            comparison_result = gemini_service.compare_documents(
-                scan1.extracted_data, 
-                scan2.extracted_data, 
-                comparison_fields
-            )
-            
-            # Create comparison record
-            comparison_type = f"{scan1.document_type.lower()}_vs_{scan2.document_type.lower()}"
-            
-            comparison = DocumentComparison.objects.create(
-                comparison_type=comparison_type,
-                matching_fields=comparison_result['matching_fields'],
-                mismatching_fields=comparison_result['mismatching_fields'],
-                overall_match_percentage=comparison_result['match_percentage'],
-                can_proceed=comparison_result['can_proceed']
-            )
-            
-            # Link documents to comparison
-            if scan1.document_type == DocumentType.BILL:
-                comparison.bill_scan = BillScan.objects.get(document_scan=scan1)
-            elif scan1.document_type == DocumentType.NINE_HOUR:
-                comparison.nine_hour_scan = NineHourScan.objects.get(document_scan=scan1)
-            elif scan1.document_type == DocumentType.GATE_PASS:
-                comparison.gate_pass_scan = GatePassScan.objects.get(document_scan=scan1)
-            elif scan1.document_type == DocumentType.ANUYOG_PATRA:
-                comparison.anuyog_patra_scan = AnuyogPatraScan.objects.get(document_scan=scan1)
-            
-            if scan2.document_type == DocumentType.BILL:
-                comparison.bill_scan = BillScan.objects.get(document_scan=scan2)
-            elif scan2.document_type == DocumentType.NINE_HOUR:
-                comparison.nine_hour_scan = NineHourScan.objects.get(document_scan=scan2)
-            elif scan2.document_type == DocumentType.GATE_PASS:
-                comparison.gate_pass_scan = GatePassScan.objects.get(document_scan=scan2)
-            elif scan2.document_type == DocumentType.ANUYOG_PATRA:
-                comparison.anuyog_patra_scan = AnuyogPatraScan.objects.get(document_scan=scan2)
-            
-            comparison.save()
-            
-            return Response({
-                'success': True,
-                'message': 'Document comparison completed',
-                'data': {
-                    'comparison_id': comparison.comparison_id,
-                    'comparison_type': comparison.comparison_type,
-                    'matching_fields': comparison.matching_fields,
-                    'mismatching_fields': comparison.mismatching_fields,
-                    'match_percentage': comparison.overall_match_percentage,
-                    'can_proceed': comparison.can_proceed,
-                    'recommendation': 'Proceed to next step' if comparison.can_proceed else 'Review mismatching fields before proceeding'
-                }
-            }, status=status.HTTP_200_OK)
-            
+                
         except Exception as e:
             return Response({
                 'success': False,
-                'error': f'Comparison failed: {str(e)}'
+                'error': f'Document comparison failed: {str(e)}'
             }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
     
-    @action(detail=True, methods=['post'], url_path='validate')
-    def validate_document(self, request, pk=None):
+    @action(detail=False, methods=['post'], url_path='finalize-entry')
+    def finalize_entry(self, request):
+        """
+        Finalize and save weight bridge entry
+        """
+        serializer = WeightBridgeEntryRequestSerializer(data=request.data)
+        if not serializer.is_valid():
+            return Response({
+                'success': False,
+                'error': 'Invalid weight bridge request',
+                'details': serializer.errors
+            }, status=status.HTTP_400_BAD_REQUEST)
+        
+        session_id = serializer.validated_data['session_id']
+        gross_weight = serializer.validated_data['gross_weight']
+        tare_weight = serializer.validated_data['tare_weight']
+        supplier_id = serializer.validated_data['supplier_id']
+        
+        try:
+            # Create weight bridge entry
+            result = self.validation_service.create_weight_bridge_entry(
+                session_id, gross_weight, tare_weight, supplier_id
+            )
+            
+            if result['success']:
+                # Update session in database
+                session = get_object_or_404(OCRSession, session_id=session_id)
+                session.weight_bridge_entry_created = True
+                session.weight_bridge_entry_id = result['weight_bridge_entry_id']
+                session.save()
+                
+                # Log weight bridge entry creation
+                OCRProcessingLog.objects.create(
+                    session_id=session_id,
+                    activity_type='weight_bridge_entry_created',
+                    status=ProcessingStatus.COMPLETED,
+                    success=True
+                )
+                
+                return Response({
+                    'success': True,
+                    'message': 'Weight bridge entry finalized successfully',
+                    'data': {
+                        'weight_bridge_entry_id': result['weight_bridge_entry_id'],
+                        'net_weight': result['net_weight']
+                    }
+                }, status=status.HTTP_201_CREATED)
+            else:
+                return Response({
+                    'success': False,
+                    'error': result['error']
+                }, status=status.HTTP_400_BAD_REQUEST)
+                
+        except Exception as e:
+            return Response({
+                'success': False,
+                'error': f'Weight bridge entry finalization failed: {str(e)}'
+            }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+    
+    # ==================== HELPER METHODS ====================
+    
+    def _process_document(self, request, document_type, gemini_method):
+        """
+        Process document with Gemini AI
+        """
+        start_time = time.time()
+        
+        serializer = DocumentUploadSerializer(data=request.data)
+        if not serializer.is_valid():
+            return Response({
+                'success': False,
+                'error': 'Invalid upload data',
+                'details': serializer.errors
+            }, status=status.HTTP_400_BAD_REQUEST)
+        
+        session_id = serializer.validated_data.get('session_id')
+        vehicle_number = serializer.validated_data.get('vehicle_number')
+        image = serializer.validated_data['image']
+        
+        try:
+            # If no session_id provided, create a new session
+            if not session_id:
+                session_id = self.redis_service.create_ocr_session(None, request.user)
+                
+                # Create session record in database
+                session = OCRSession.objects.create(
+                    session_id=session_id,
+                    vehicle_number=None,  # Will be updated after bill scan
+                    uploaded_by=request.user,
+                    status=ProcessingStatus.UPLOADED
+                )
+            else:
+                # Verify session exists
+                session = get_object_or_404(OCRSession, session_id=session_id)
+            
+            # Update session status
+            session.status = ProcessingStatus.PROCESSING
+            session.documents_uploaded.append(document_type)
+            session.save()
+            
+            # Process document with Gemini AI
+            processing_result = self._process_document_with_gemini(document_type, image, gemini_method)
+            
+            if processing_result['success']:
+                # For bill document, extract vehicle number and update session
+                if document_type == DocumentType.BILL:
+                    extracted_vehicle_number = processing_result['data'].get('vehicle_number')
+                    if extracted_vehicle_number:
+                        # Update session with extracted vehicle number
+                        session.vehicle_number = extracted_vehicle_number
+                        session.save()
+                        
+                        # Update Redis session with vehicle number
+                        self.redis_service.update_session_vehicle_number(session_id, extracted_vehicle_number)
+                        
+                        # Determine if UP vehicle and set required documents
+                        is_up_vehicle = self.validation_service._is_up_vehicle(extracted_vehicle_number)
+                        required_documents = self.validation_service._get_required_documents(is_up_vehicle)
+                        
+                        processing_result['data']['is_up_vehicle'] = is_up_vehicle
+                        processing_result['data']['required_documents'] = required_documents
+                        processing_result['data']['next_steps'] = self._get_next_steps(is_up_vehicle)
+                
+                # Store document data in Redis
+                success = self.redis_service.store_document_data(
+                    session_id=session_id,
+                    document_type=document_type,
+                    extracted_data=processing_result['data'],
+                    image_path=str(image),
+                    confidence_score=processing_result['confidence_score']
+                )
+                
+                if success:
+                    # Update session
+                    session.documents_processed.append(document_type)
+                    session.status = ProcessingStatus.COMPLETED
+                    session.save()
+                    
+                    # Log the activity
+                    processing_time = time.time() - start_time
+                    OCRProcessingLog.objects.create(
+                        session_id=session_id,
+                        activity_type='document_processing',
+                        document_type=document_type,
+                        status=ProcessingStatus.COMPLETED,
+                        success=True,
+                        processing_time_ms=int(processing_time * 1000),
+                        confidence_score=processing_result['confidence_score']
+                    )
+                    
+                    return Response({
+                        'success': True,
+                        'message': f'{document_type} document processed successfully',
+                        'data': {
+                            'session_id': session_id,
+                            'document_type': document_type,
+                            'status': ProcessingStatus.COMPLETED,
+                            'confidence_score': processing_result['confidence_score'],
+                            'extracted_data': processing_result['data'],
+                            'processing_time': round(processing_time, 2),
+                            'validation_required': processing_result['confidence_score'] < 85,
+                            'vehicle_number': session.vehicle_number,
+                            'is_up_vehicle': processing_result['data'].get('is_up_vehicle'),
+                            'required_documents': processing_result['data'].get('required_documents'),
+                            'next_steps': processing_result['data'].get('next_steps')
+                        }
+                    }, status=status.HTTP_201_CREATED)
+                else:
+                    return Response({
+                        'success': False,
+                        'error': 'Failed to store document data'
+                    }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+            else:
+                # Log error
+                OCRProcessingLog.objects.create(
+                    session_id=session_id,
+                    activity_type='document_processing',
+                    document_type=document_type,
+                    status=ProcessingStatus.FAILED,
+                    success=False,
+                    error_message=processing_result['error']
+                )
+                
+                return Response({
+                    'success': False,
+                    'error': 'OCR processing failed',
+                    'details': processing_result['error']
+                }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+                
+        except Exception as e:
+            return Response({
+                'success': False,
+                'error': f'Document processing failed: {str(e)}'
+            }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+    
+    def _process_document_with_gemini(self, document_type: str, image, gemini_method: str):
+        """Process document with Gemini AI based on document type"""
+        if gemini_method == 'bill':
+            return self.gemini_service.process_bill_document(image)
+        elif gemini_method == 'nine_hour':
+            return self.gemini_service.process_nine_hour_document(image)
+        elif gemini_method == 'gate_pass':
+            return self.gemini_service.process_gate_pass_document(image)
+        elif gemini_method == 'anuyog_patra':
+            return self.gemini_service.process_anuyog_patra_document(image)
+        else:
+            return {
+                'success': False,
+                'error': f'Unsupported document type: {document_type}'
+            }
+    
+    def _validate_document(self, request, document_type):
         """
         Validate extracted document data
         """
-        document_scan = self.get_object()
+        session_id = request.data.get('session_id')
+        validation_data = request.data.get('validation_data', {})
         
-        serializer = DocumentValidationSerializer(data=request.data)
-        if not serializer.is_valid():
+        if not session_id:
             return Response({
                 'success': False,
-                'error': 'Invalid validation data',
-                'details': serializer.errors
+                'error': 'Session ID is required'
             }, status=status.HTTP_400_BAD_REQUEST)
         
         try:
-            # Update document with validation results
-            document_scan.is_validated = serializer.validated_data['is_approved']
-            document_scan.validated_by = request.user
-            document_scan.validated_at = timezone.now()
+            # Get document data from Redis
+            doc_data = self.redis_service.get_document_data(session_id, document_type)
             
-            if serializer.validated_data['is_approved']:
-                document_scan.status = ProcessingStatus.VALIDATED
-                # Update extracted data with validated data
-                document_scan.extracted_data.update(serializer.validated_data['validation_data'])
+            if not doc_data:
+                return Response({
+                    'success': False,
+                    'error': f'{document_type} document not found in session'
+                }, status=status.HTTP_404_NOT_FOUND)
+            
+            # Update extracted data with validation
+            doc_data['extracted_data'].update(validation_data)
+            
+            # Store updated data
+            success = self.redis_service.store_document_data(
+                session_id=session_id,
+                document_type=document_type,
+                extracted_data=doc_data['extracted_data'],
+                image_path=doc_data.get('image_path'),
+                confidence_score=doc_data.get('confidence_score')
+            )
+            
+            if success:
+                return Response({
+                    'success': True,
+                    'message': f'{document_type} document validated successfully',
+                    'data': {
+                        'session_id': session_id,
+                        'document_type': document_type,
+                        'validated_data': doc_data['extracted_data']
+                    }
+                }, status=status.HTTP_200_OK)
             else:
-                comments = serializer.validated_data.get('comments', '')
-                document_scan.validation_errors.append(f"Validation failed: {comments}")
-            
-            document_scan.save()
-            
-            return Response({
-                'success': True,
-                'message': 'Document validation completed',
-                'data': {
-                    'scan_id': document_scan.scan_id,
-                    'status': document_scan.status,
-                    'is_validated': document_scan.is_validated,
-                    'validated_by': document_scan.validated_by.name if document_scan.validated_by else None,
-                    'validated_at': document_scan.validated_at
-                }
-            }, status=status.HTTP_200_OK)
-            
+                return Response({
+                    'success': False,
+                    'error': 'Failed to save validated data'
+                }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+                
         except Exception as e:
             return Response({
                 'success': False,
-                'error': f'Validation failed: {str(e)}'
+                'error': f'Document validation failed: {str(e)}'
             }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
     
-    @action(detail=True, methods=['get'], url_path='status')
-    def get_processing_status(self, request, pk=None):
+    def _save_document(self, request, document_type):
         """
-        Get processing status of a document
+        Temporarily save document data
         """
-        document_scan = self.get_object()
+        session_id = request.data.get('session_id')
+        extracted_data = request.data.get('extracted_data', {})
         
-        # Calculate progress percentage
-        progress_map = {
-            ProcessingStatus.UPLOADED: 10,
-            ProcessingStatus.PROCESSING: 50,
-            ProcessingStatus.COMPLETED: 90,
-            ProcessingStatus.VALIDATED: 100,
-            ProcessingStatus.FAILED: 0
-        }
+        if not session_id:
+            return Response({
+                'success': False,
+                'error': 'Session ID is required'
+            }, status=status.HTTP_400_BAD_REQUEST)
         
-        return Response({
-            'success': True,
-            'data': {
-                'scan_id': document_scan.scan_id,
-                'status': document_scan.status,
-                'progress_percentage': progress_map.get(document_scan.status, 0),
-                'confidence_score': document_scan.confidence_score,
-                'processing_started_at': document_scan.processing_started_at,
-                'processing_completed_at': document_scan.processing_completed_at,
-                'validation_errors': document_scan.validation_errors,
-                'estimated_completion': None  # Can be calculated based on average processing time
-            }
-        }, status=status.HTTP_200_OK)
+        try:
+            # Store document data in Redis
+            success = self.redis_service.store_document_data(
+                session_id=session_id,
+                document_type=document_type,
+                extracted_data=extracted_data,
+                confidence_score=request.data.get('confidence_score', 0)
+            )
+            
+            if success:
+                return Response({
+                    'success': True,
+                    'message': f'{document_type} document saved successfully',
+                    'data': {
+                        'session_id': session_id,
+                        'document_type': document_type,
+                        'saved_data': extracted_data
+                    }
+                }, status=status.HTTP_200_OK)
+            else:
+                return Response({
+                    'success': False,
+                    'error': 'Failed to save document data'
+                }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+                
+        except Exception as e:
+            return Response({
+                'success': False,
+                'error': f'Document save failed: {str(e)}'
+            }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
     
-    def _get_comparison_fields(self, doc_type_1, doc_type_2):
-        """
-        Get comparison fields based on document types
-        """
-        # Bill vs 9-Hour comparison fields
-        bill_nine_hour_fields = [
-            'supplier_name', 'receiver_name', 'rate', 'total_amount', 'weight'
-        ]
-        
-        # Gate Pass vs 9-Hour comparison fields  
-        gate_pass_nine_hour_fields = [
-            'supplier_name', 'receiver_name', 'rate', 'total_amount', 'weight'
-        ]
-        
-        # Generic fields for other comparisons
-        generic_fields = ['supplier_name', 'receiver_name']
-        
-        if (doc_type_1 == DocumentType.BILL and doc_type_2 == DocumentType.NINE_HOUR) or \
-           (doc_type_1 == DocumentType.NINE_HOUR and doc_type_2 == DocumentType.BILL):
-            return bill_nine_hour_fields
-        elif (doc_type_1 == DocumentType.GATE_PASS and doc_type_2 == DocumentType.NINE_HOUR) or \
-             (doc_type_1 == DocumentType.NINE_HOUR and doc_type_2 == DocumentType.GATE_PASS):
-            return gate_pass_nine_hour_fields
+    def _get_next_steps(self, is_up_vehicle):
+        """Get next steps based on vehicle type"""
+        if is_up_vehicle:
+            return [
+                "Scan 9-Hour document",
+                "Scan Gate Pass document",
+                "Compare all documents",
+                "Finalize weight bridge entry"
+            ]
         else:
-            return generic_fields
+            return [
+                "Scan Anuyog Patra document",
+                "Compare all documents",
+                "Finalize weight bridge entry"
+            ]

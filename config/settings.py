@@ -160,7 +160,7 @@ CORS_ALLOWED_ORIGINS = [
     "http://localhost:8080",
     "http://127.0.0.1:8080",
 ]
-ALLOWED_HOSTS=['172.21.224.39']
+ALLOWED_HOSTS=['172.21.224.39','localhost']
 CORS_ALLOW_CREDENTIALS = True
 
 # Custom User Model
@@ -171,4 +171,27 @@ GEMINI_API_KEY = config('GEMINI_API_KEY', default='')
 
 # Media files configuration (for document uploads)
 MEDIA_URL = '/media/'
-MEDIA_ROOT = BASE_DIR / 'media' 
+MEDIA_ROOT = BASE_DIR / 'media'
+
+# Redis Configuration for OCR Data Caching
+REDIS_HOST = config('REDIS_HOST', default='localhost')
+REDIS_PORT = config('REDIS_PORT', default=6379, cast=int)
+REDIS_DB = config('REDIS_DB', default=0, cast=int)
+REDIS_PASSWORD = config('REDIS_PASSWORD', default=None)
+
+# Cache configuration
+CACHES = {
+    'default': {
+        'BACKEND': 'django.core.cache.backends.locmem.LocMemCache',
+        'LOCATION': 'default',
+    },
+    'ocr_data': {
+        'BACKEND': 'django.core.cache.backends.locmem.LocMemCache',
+        'LOCATION': 'ocr_data',
+        'TIMEOUT': 86400,  # 24 hours timeout for OCR data
+    }
+}
+
+# OCR Processing Configuration
+OCR_CACHE_TIMEOUT = 86400  # 24 hours
+OCR_VALIDATION_TIMEOUT = 3600  # 1 hour for validation process 

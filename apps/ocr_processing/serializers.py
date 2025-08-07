@@ -1,84 +1,49 @@
 from rest_framework import serializers
-from .models import (
-    DocumentScan, BillScan, NineHourScan, GatePassScan, 
-    AnuyogPatraScan, DocumentComparison, DocumentType
-)
+from .models import OCRSession, OCRProcessingLog, DocumentType, ProcessingStatus
+from .redis_service import OCRRedisService, OCRDataStatus
 
 
-class DocumentScanSerializer(serializers.ModelSerializer):
-    """Base serializer for document scans"""
+class OCRSessionSerializer(serializers.ModelSerializer):
+    """Serializer for OCR session tracking"""
     
     class Meta:
-        model = DocumentScan
+        model = OCRSession
         fields = [
-            'scan_id', 'document_type', 'uploaded_by', 'original_image',
-            'processed_image', 'status', 'extracted_data', 'confidence_score',
-            'is_validated', 'validation_errors', 'validated_by', 'validated_at',
-            'created_at', 'updated_at'
+            'session_id', 'vehicle_number', 'uploaded_by', 'status',
+            'documents_uploaded', 'documents_processed', 'is_validated',
+            'validated_by', 'validated_at', 'weight_bridge_entry_created',
+            'weight_bridge_entry_id', 'created_at', 'updated_at'
         ]
         read_only_fields = [
-            'scan_id', 'uploaded_by', 'processed_image', 'status',
-            'extracted_data', 'confidence_score', 'is_validated',
-            'validation_errors', 'validated_by', 'validated_at',
-            'created_at', 'updated_at'
+            'session_id', 'uploaded_by', 'status', 'documents_uploaded',
+            'documents_processed', 'is_validated', 'validated_by',
+            'validated_at', 'weight_bridge_entry_created',
+            'weight_bridge_entry_id', 'created_at', 'updated_at'
         ]
 
 
-class BillScanSerializer(serializers.ModelSerializer):
-    """Serializer for Bill scan results"""
-    document_scan = DocumentScanSerializer(read_only=True)
+class OCRProcessingLogSerializer(serializers.ModelSerializer):
+    """Serializer for OCR processing logs"""
     
     class Meta:
-        model = BillScan
+        model = OCRProcessingLog
         fields = [
-            'document_scan', 'supplier_name', 'receiver_name', 'quantity',
-            'bag_count', 'hsn_code', 'rate', 'value_of_supply', 'product_name',
-            'vehicle_number', 'sender_gst_number', 'receiver_gst_number',
-            'state', 'scanned_weight'
+            'log_id', 'session_id', 'activity_type', 'document_type',
+            'status', 'success', 'error_message', 'processing_time_ms',
+            'confidence_score', 'created_at'
         ]
-
-
-class NineHourScanSerializer(serializers.ModelSerializer):
-    """Serializer for 9-Hour scan results"""
-    document_scan = DocumentScanSerializer(read_only=True)
-    
-    class Meta:
-        model = NineHourScan
-        fields = [
-            'document_scan', 'supplier_name', 'receiver_name', 'rate',
-            'total_amount', 'sender_mandi_license', 'receiver_mandi_license',
-            'weight'
-        ]
-
-
-class GatePassScanSerializer(serializers.ModelSerializer):
-    """Serializer for Gate Pass scan results"""
-    document_scan = DocumentScanSerializer(read_only=True)
-    
-    class Meta:
-        model = GatePassScan
-        fields = [
-            'document_scan', 'supplier_name', 'receiver_name', 'rate',
-            'total_amount', 'product_name', 'vehicle_number', 'weight',
-            'bag_count'
-        ]
-
-
-class AnuyogPatraScanSerializer(serializers.ModelSerializer):
-    """Serializer for Anuyog Patra scan results"""
-    document_scan = DocumentScanSerializer(read_only=True)
-    
-    class Meta:
-        model = AnuyogPatraScan
-        fields = [
-            'document_scan', 'supplier_name', 'receiver_name',
-            'reference_number', 'date_issued', 'additional_data'
+        read_only_fields = [
+            'log_id', 'session_id', 'activity_type', 'document_type',
+            'status', 'success', 'error_message', 'processing_time_ms',
+            'confidence_score', 'created_at'
         ]
 
 
 class DocumentUploadSerializer(serializers.Serializer):
     """Serializer for document upload"""
-    document_type = serializers.ChoiceField(choices=DocumentType.choices)
+    session_id = serializers.UUIDField(required=False)
+    vehicle_number = serializers.CharField(max_length=20, required=False)
+    document_type = serializers.ChoiceField(choices=DocumentType.choices, required=False)  # Made optional
     image = serializers.ImageField()
     
     def validate_image(self, value):
@@ -96,68 +61,95 @@ class DocumentUploadSerializer(serializers.Serializer):
         return value
 
 
-class DocumentValidationSerializer(serializers.Serializer):
-    """Serializer for document validation"""
-    scan_id = serializers.UUIDField()
-    validation_data = serializers.JSONField()
-    is_approved = serializers.BooleanField()
-    comments = serializers.CharField(max_length=500, required=False, allow_blank=True)
+class OCRSessionDataSerializer(serializers.Serializer):
+    """Serializer for OCR session data from Redis"""
+    session_id = serializers.UUIDField()
+    vehicle_number = serializers.CharField()
+    status = serializers.CharField()
+    documents_data = serializers.DictField()
+    validation_results = serializers.DictField(required=False, allow_null=True)
+    weight_bridge_ready = serializers.BooleanField()
+    created_at = serializers.CharField()
+    updated_at = serializers.CharField(required=False, allow_null=True)
 
 
-class DocumentComparisonSerializer(serializers.ModelSerializer):
-    """Serializer for document comparison results"""
-    bill_scan = BillScanSerializer(read_only=True)
-    nine_hour_scan = NineHourScanSerializer(read_only=True)
-    gate_pass_scan = GatePassScanSerializer(read_only=True)
-    anuyog_patra_scan = AnuyogPatraScanSerializer(read_only=True)
-    
-    class Meta:
-        model = DocumentComparison
-        fields = [
-            'comparison_id', 'bill_scan', 'nine_hour_scan', 'gate_pass_scan',
-            'anuyog_patra_scan', 'comparison_type', 'matching_fields',
-            'mismatching_fields', 'overall_match_percentage', 'can_proceed',
-            'approved_by', 'approved_at', 'created_at', 'updated_at'
-        ]
-        read_only_fields = [
-            'comparison_id', 'matching_fields', 'mismatching_fields',
-            'overall_match_percentage', 'can_proceed', 'created_at', 'updated_at'
-        ]
+class DocumentDataSerializer(serializers.Serializer):
+    """Serializer for document data from Redis"""
+    document_type = serializers.CharField()
+    extracted_data = serializers.DictField()
+    image_path = serializers.CharField(required=False, allow_null=True)
+    confidence_score = serializers.FloatField(required=False, allow_null=True)
+    processed_at = serializers.CharField()
+    status = serializers.CharField()
 
 
-class ComparisonRequestSerializer(serializers.Serializer):
-    """Serializer for comparison request"""
-    document_type_1 = serializers.ChoiceField(choices=DocumentType.choices)
-    scan_id_1 = serializers.UUIDField()
-    document_type_2 = serializers.ChoiceField(choices=DocumentType.choices)
-    scan_id_2 = serializers.UUIDField()
-    
-    def validate(self, data):
-        """Validate comparison request"""
-        if data['document_type_1'] == data['document_type_2']:
-            raise serializers.ValidationError("Cannot compare documents of the same type")
-        
-        if data['scan_id_1'] == data['scan_id_2']:
-            raise serializers.ValidationError("Cannot compare a document with itself")
-        
-        return data
+class ValidationRequestSerializer(serializers.Serializer):
+    """Serializer for validation request"""
+    session_id = serializers.UUIDField()
+    validated_by = serializers.UUIDField()
+
+
+class WeightBridgeEntryRequestSerializer(serializers.Serializer):
+    """Serializer for weight bridge entry creation"""
+    session_id = serializers.UUIDField()
+    gross_weight = serializers.DecimalField(max_digits=10, decimal_places=2)
+    tare_weight = serializers.DecimalField(max_digits=10, decimal_places=2)
+    supplier_id = serializers.CharField()
+
+
+class ValidationResultsSerializer(serializers.Serializer):
+    """Serializer for validation results"""
+    validated_by = serializers.UUIDField()
+    validated_at = serializers.CharField()
+    validation_status = serializers.CharField()
+    extracted_data = serializers.DictField()
+    weight_bridge_data = serializers.DictField()
+    validation_errors = serializers.ListField(child=serializers.CharField())
+    warnings = serializers.ListField(child=serializers.CharField(), required=False)
+
+
+class WeightBridgeDataSerializer(serializers.Serializer):
+    """Serializer for weight bridge data"""
+    vehicle_no = serializers.CharField()
+    supplier_name = serializers.CharField()
+    product_name = serializers.CharField()
+    rate = serializers.DecimalField(max_digits=10, decimal_places=2)
+    bag_quantity = serializers.IntegerField()
+    total_amt = serializers.DecimalField(max_digits=12, decimal_places=2)
+    session_id = serializers.UUIDField()
+    is_up_vehicle = serializers.BooleanField()
+    documents_processed = serializers.ListField(child=serializers.CharField())
+
+
+class ProcessingStatusSerializer(serializers.Serializer):
+    """Serializer for processing status"""
+    session_id = serializers.UUIDField()
+    status = serializers.CharField()
+    vehicle_number = serializers.CharField()
+    documents_count = serializers.IntegerField()
+    validation_results = serializers.DictField(required=False, allow_null=True)
+    weight_bridge_ready = serializers.BooleanField()
 
 
 class QuickScanResponseSerializer(serializers.Serializer):
     """Serializer for quick scan response"""
-    scan_id = serializers.UUIDField()
+    session_id = serializers.UUIDField()
     document_type = serializers.CharField()
     status = serializers.CharField()
     confidence_score = serializers.FloatField()
-    extracted_data = serializers.JSONField()
+    extracted_data = serializers.DictField()
     processing_time = serializers.FloatField()
     validation_required = serializers.BooleanField()
-    
-    
-class ProcessingStatusSerializer(serializers.Serializer):
-    """Serializer for processing status"""
-    scan_id = serializers.UUIDField()
+
+
+class SessionSummarySerializer(serializers.Serializer):
+    """Serializer for session summary"""
+    session_id = serializers.UUIDField()
+    vehicle_number = serializers.CharField()
     status = serializers.CharField()
-    progress_percentage = serializers.IntegerField()
-    estimated_completion = serializers.DateTimeField(allow_null=True)
-    error_message = serializers.CharField(allow_null=True)
+    documents_uploaded = serializers.ListField(child=serializers.CharField())
+    documents_processed = serializers.ListField(child=serializers.CharField())
+    is_validated = serializers.BooleanField()
+    weight_bridge_ready = serializers.BooleanField()
+    created_at = serializers.CharField()
+    updated_at = serializers.CharField(required=False, allow_null=True)

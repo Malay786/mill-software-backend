@@ -9,14 +9,12 @@ from datetime import datetime, timedelta
 
 from .models import (
     WeightBridgeEntry,
-    MoistureDeductionConfig,
-    BardanaDeductionConfig,
+    DeductionConfig,
     WeightBridgeDeduction
 )
 from .serializers import (
     WeightBridgeEntrySerializer,
-    MoistureDeductionConfigSerializer,
-    BardanaDeductionConfigSerializer,
+    DeductionConfigSerializer,
     WeightBridgeDeductionSerializer,
     DeductionCreateSerializer,
     DeductionSummarySerializer
@@ -64,60 +62,49 @@ class WeightBridgeEntryViewSet(viewsets.ModelViewSet):
         return Response(serializer.data)
 
 
-class MoistureDeductionConfigViewSet(viewsets.ModelViewSet):
-    """ViewSet for moisture deduction configuration."""
+class DeductionConfigViewSet(viewsets.ModelViewSet):
+    """ViewSet for deduction configuration."""
     
-    queryset = MoistureDeductionConfig.objects.all()
-    serializer_class = MoistureDeductionConfigSerializer
+    queryset = DeductionConfig.objects.all()
+    serializer_class = DeductionConfigSerializer
     permission_classes = [IsAuthenticated]
     filter_backends = [DjangoFilterBackend, filters.OrderingFilter]
-    filterset_fields = ['is_active']
-    ordering_fields = ['min_moisture', 'deduction_percentage']
-    ordering = ['min_moisture']
+    filterset_fields = ['bardana_type', 'broker', 'op_inop', 'up_oup', 'is_active']
+    ordering_fields = ['bardana_type', 'broker', 'dalali_factor']
+    ordering = ['bardana_type', 'broker']
     
     @action(detail=False, methods=['get'])
     def active(self, request):
-        """Get only active moisture deduction configurations."""
+        """Get only active deduction configurations."""
         queryset = self.queryset.filter(is_active=True)
         serializer = self.get_serializer(queryset, many=True)
         return Response(serializer.data)
     
     @action(detail=True, methods=['post'])
     def toggle_active(self, request, pk=None):
-        """Toggle the active status of a moisture deduction configuration."""
+        """Toggle the active status of a deduction configuration."""
         config = self.get_object()
         config.is_active = not config.is_active
         config.save()
         serializer = self.get_serializer(config)
         return Response(serializer.data)
-
-
-class BardanaDeductionConfigViewSet(viewsets.ModelViewSet):
-    """ViewSet for bardana deduction configuration."""
-    
-    queryset = BardanaDeductionConfig.objects.all()
-    serializer_class = BardanaDeductionConfigSerializer
-    permission_classes = [IsAuthenticated]
-    filter_backends = [DjangoFilterBackend, filters.OrderingFilter]
-    filterset_fields = ['bardana_type', 'is_active']
-    ordering_fields = ['bardana_type', 'deduction_per_bag']
-    ordering = ['bardana_type']
     
     @action(detail=False, methods=['get'])
-    def active(self, request):
-        """Get only active bardana deduction configurations."""
-        queryset = self.queryset.filter(is_active=True)
-        serializer = self.get_serializer(queryset, many=True)
-        return Response(serializer.data)
-    
-    @action(detail=True, methods=['post'])
-    def toggle_active(self, request, pk=None):
-        """Toggle the active status of a bardana deduction configuration."""
-        config = self.get_object()
-        config.is_active = not config.is_active
-        config.save()
-        serializer = self.get_serializer(config)
-        return Response(serializer.data)
+    def by_broker(self, request):
+        """Get configurations grouped by broker."""
+        broker = request.query_params.get('broker')
+        
+        if broker:
+            queryset = self.queryset.filter(broker=broker)
+        else:
+            queryset = self.queryset
+        
+        broker_summary = queryset.values('broker').annotate(
+            config_count=Count('config_id'),
+            active_count=Count('config_id', filter=Q(is_active=True))
+        ).order_by('broker')
+        
+        return Response(broker_summary)
 
 
 class WeightBridgeDeductionViewSet(viewsets.ModelViewSet):
@@ -127,7 +114,7 @@ class WeightBridgeDeductionViewSet(viewsets.ModelViewSet):
     serializer_class = WeightBridgeDeductionSerializer
     permission_classes = [IsAuthenticated]
     filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
-    filterset_fields = ['weight_entry__vehicle_no', 'weight_entry__supplier', 'created_at']
+    filterset_fields = ['weight_entry__vehicle_no', 'weight_entry__supplier', 'broker', 'op_inop', 'up_oup', 'created_at']
     search_fields = ['weight_entry__vehicle_no', 'weight_entry__supplier__name']
     ordering_fields = ['created_at', 'total_deduction_amount', 'final_amount']
     ordering = ['-created_at']
@@ -174,8 +161,11 @@ class WeightBridgeDeductionViewSet(viewsets.ModelViewSet):
             total_entries=Count('deduction_id'),
             total_deduction_amount=Sum('total_deduction_amount'),
             total_moisture_deduction=Sum('moisture_deduction_amount'),
-            total_jute_deduction=Sum('jute_deduction_amount'),
-            total_plastic_deduction=Sum('plastic_deduction_amount'),
+            total_bardana_deduction=Sum('bardana_deduction_amount'),
+            total_dalali_amount=Sum('dalali_amount'),
+            total_labour_amount=Sum('labour_amount'),
+            total_tds_amount=Sum('tds_amount'),
+            total_cd1_amount=Sum('cd1_percentage_amount'),
             total_bags=Sum('total_bags'),
             total_jute_bags=Sum('jute_bags_count'),
             total_plastic_bags=Sum('plastic_bags_count'),
@@ -215,6 +205,29 @@ class WeightBridgeDeductionViewSet(viewsets.ModelViewSet):
         ).order_by('-total_deduction_amount')
         
         return Response(supplier_summary)
+    
+    @action(detail=False, methods=['get'])
+    def by_broker(self, request):
+        """Get deductions grouped by broker."""
+        broker = request.query_params.get('broker')
+        
+        if broker:
+            queryset = self.queryset.filter(broker=broker)
+        else:
+            queryset = self.queryset
+        
+        # Group by broker
+        broker_summary = queryset.values('broker').annotate(
+            total_entries=Count('deduction_id'),
+            total_deduction_amount=Sum('total_deduction_amount'),
+            total_dalali_amount=Sum('dalali_amount'),
+            total_labour_amount=Sum('labour_amount'),
+            total_tds_amount=Sum('tds_amount'),
+            total_cd1_amount=Sum('cd1_percentage_amount'),
+            total_final_amount=Sum('final_amount')
+        ).order_by('broker')
+        
+        return Response(broker_summary)
     
     @action(detail=False, methods=['get'])
     def by_date_range(self, request):

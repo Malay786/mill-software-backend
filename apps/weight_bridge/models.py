@@ -2,6 +2,7 @@ import uuid
 from django.db import models
 from django.core.validators import MinValueValidator
 from decimal import Decimal
+import math
 
 from apps.suppliers.models import Supplier
 
@@ -116,72 +117,34 @@ class WeightBridgeEntry(models.Model):
         return f"Vehicle {self.vehicle_no} - {self.supplier.name} ({self.entry_time.strftime('%Y-%m-%d %H:%M')})"
 
 
-class MoistureDeductionConfig(models.Model):
+class DeductionConfig(models.Model):
     """
-    Configuration for moisture-based deductions.
-    Admin sets different moisture percentage ranges and their deduction percentages.
-    """
-    
-    config_id = models.UUIDField(
-        primary_key=True,
-        default=uuid.uuid4,
-        editable=False
-    )
-    
-    min_moisture = models.DecimalField(
-        max_digits=5,
-        decimal_places=2,
-        validators=[MinValueValidator(Decimal('0.00'))],
-        help_text="Minimum moisture percentage for this range"
-    )
-    
-    max_moisture = models.DecimalField(
-        max_digits=5,
-        decimal_places=2,
-        validators=[MinValueValidator(Decimal('0.00'))],
-        help_text="Maximum moisture percentage for this range"
-    )
-    
-    deduction_percentage = models.DecimalField(
-        max_digits=5,
-        decimal_places=2,
-        validators=[MinValueValidator(Decimal('0.00'))],
-        help_text="Deduction percentage for this moisture range"
-    )
-    
-    description = models.CharField(
-        max_length=200,
-        help_text="Description of this moisture range"
-    )
-    
-    is_active = models.BooleanField(
-        default=True,
-        help_text="Whether this configuration is active"
-    )
-    
-    created_at = models.DateTimeField(auto_now_add=True)
-    updated_at = models.DateTimeField(auto_now=True)
-    
-    class Meta:
-        db_table = 'moisture_deduction_configs'
-        verbose_name = 'Moisture Deduction Configuration'
-        verbose_name_plural = 'Moisture Deduction Configurations'
-        ordering = ['min_moisture']
-        unique_together = ['min_moisture', 'max_moisture']
-    
-    def __str__(self):
-        return f"{self.min_moisture}% - {self.max_moisture}% ({self.deduction_percentage}% deduction)"
-
-
-class BardanaDeductionConfig(models.Model):
-    """
-    Configuration for bardana (packaging) deductions.
-    Admin sets deduction rates for different types of bardana.
+    Configuration for deductions including bardana, dalali, labour, TDS, and CD1%.
     """
     
     BARDANA_TYPES = [
         ('jute', 'Jute'),
         ('plastic', 'Plastic'),
+    ]
+    
+    BROKER_CHOICES = [
+        ('k', 'K'),
+        ('s', 'S'),
+        ('p', 'P'),
+        ('u', 'U'),
+        ('r', 'R'),
+        ('a', 'A'),
+        ('v', 'V'),
+    ]
+    
+    OP_INOP_CHOICES = [
+        ('op', 'OP'),
+        ('inop', 'INOP'),
+    ]
+    
+    UP_OUP_CHOICES = [
+        ('up', 'UP'),
+        ('oup', 'OUP'),
     ]
     
     config_id = models.UUIDField(
@@ -196,11 +159,30 @@ class BardanaDeductionConfig(models.Model):
         help_text="Type of bardana"
     )
     
-    deduction_per_bag = models.DecimalField(
-        max_digits=8,
+    dalali_factor = models.DecimalField(
+        max_digits=5,
         decimal_places=2,
+        default=Decimal('6.00'),
         validators=[MinValueValidator(Decimal('0.00'))],
-        help_text="Deduction amount per bag in rupees"
+        help_text="Dalali factor (default: 6)"
+    )
+    
+    broker = models.CharField(
+        max_length=1,
+        choices=BROKER_CHOICES,
+        help_text="Broker type"
+    )
+    
+    op_inop = models.CharField(
+        max_length=4,
+        choices=OP_INOP_CHOICES,
+        help_text="OP/INOP status"
+    )
+    
+    up_oup = models.CharField(
+        max_length=4,
+        choices=UP_OUP_CHOICES,
+        help_text="UP/OUP status"
     )
     
     is_active = models.BooleanField(
@@ -212,20 +194,40 @@ class BardanaDeductionConfig(models.Model):
     updated_at = models.DateTimeField(auto_now=True)
     
     class Meta:
-        db_table = 'bardana_deduction_configs'
-        verbose_name = 'Bardana Deduction Configuration'
-        verbose_name_plural = 'Bardana Deduction Configurations'
-        unique_together = ['bardana_type']
+        db_table = 'deduction_configs'
+        verbose_name = 'Deduction Configuration'
+        verbose_name_plural = 'Deduction Configurations'
+        unique_together = ['bardana_type', 'broker', 'op_inop', 'up_oup']
     
     def __str__(self):
-        return f"{self.get_bardana_type_display()} - ₹{self.deduction_per_bag} per bag"
+        return f"{self.get_bardana_type_display()} - {self.broker} - {self.op_inop} - {self.up_oup}"
 
 
 class WeightBridgeDeduction(models.Model):
     """
     Deduction details for a weight bridge entry.
-    Contains moisture and bardana deductions.
+    Contains all deduction calculations including dalali, labour, TDS, and CD1%.
     """
+    
+    BROKER_CHOICES = [
+        ('k', 'K'),
+        ('s', 'S'),
+        ('p', 'P'),
+        ('u', 'U'),
+        ('r', 'R'),
+        ('a', 'A'),
+        ('v', 'V'),
+    ]
+    
+    OP_INOP_CHOICES = [
+        ('op', 'OP'),
+        ('inop', 'INOP'),
+    ]
+    
+    UP_OUP_CHOICES = [
+        ('up', 'UP'),
+        ('oup', 'OUP'),
+    ]
     
     deduction_id = models.UUIDField(
         primary_key=True,
@@ -240,7 +242,7 @@ class WeightBridgeDeduction(models.Model):
         help_text="Associated weight bridge entry"
     )
     
-    # Protein content
+    # Quality parameters
     protein_content = models.DecimalField(
         max_digits=5,
         decimal_places=2,
@@ -250,7 +252,6 @@ class WeightBridgeDeduction(models.Model):
         help_text="Protein content percentage"
     )
     
-    # Moisture details
     moisture_content = models.DecimalField(
         max_digits=5,
         decimal_places=2,
@@ -276,7 +277,6 @@ class WeightBridgeDeduction(models.Model):
         help_text="Total moisture deduction amount"
     )
     
-    # Hecto litre weight
     hecto_litre_weight = models.DecimalField(
         max_digits=6,
         decimal_places=2,
@@ -299,35 +299,79 @@ class WeightBridgeDeduction(models.Model):
         help_text="Number of plastic bags"
     )
     
-    jute_deduction_amount = models.DecimalField(
-        max_digits=10,
-        decimal_places=2,
-        default=Decimal('0.00'),
-        validators=[MinValueValidator(Decimal('0.00'))],
-        help_text="Total jute bag deduction amount"
-    )
-    
-    plastic_deduction_amount = models.DecimalField(
-        max_digits=10,
-        decimal_places=2,
-        default=Decimal('0.00'),
-        validators=[MinValueValidator(Decimal('0.00'))],
-        help_text="Total plastic bag deduction amount"
-    )
-    
-    # Total calculations
     total_bags = models.IntegerField(
         default=0,
         validators=[MinValueValidator(0)],
         help_text="Total number of bags"
     )
     
+    bardana_deduction_amount = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        default=Decimal('0.00'),
+        validators=[MinValueValidator(Decimal('0.00'))],
+        help_text="Total bardana deduction amount"
+    )
+    
+    # Broker and status fields
+    broker = models.CharField(
+        max_length=1,
+        choices=BROKER_CHOICES,
+        help_text="Broker type"
+    )
+    
+    op_inop = models.CharField(
+        max_length=4,
+        choices=OP_INOP_CHOICES,
+        help_text="OP/INOP status"
+    )
+    
+    up_oup = models.CharField(
+        max_length=4,
+        choices=UP_OUP_CHOICES,
+        help_text="UP/OUP status"
+    )
+    
+    # Calculated deduction amounts
+    dalali_amount = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        default=Decimal('0.00'),
+        validators=[MinValueValidator(Decimal('0.00'))],
+        help_text="Dalali amount (if broker != V, then dalali_factor * bill_weight rounded up)"
+    )
+    
+    labour_amount = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        default=Decimal('0.00'),
+        validators=[MinValueValidator(Decimal('0.00'))],
+        help_text="Labour amount (dalali_factor * bill_weight rounded up)"
+    )
+    
+    tds_amount = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        default=Decimal('0.00'),
+        validators=[MinValueValidator(Decimal('0.00'))],
+        help_text="TDS amount (5% if INOP, 0.1% if OP, rounded to 0)"
+    )
+    
+    cd1_percentage_amount = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        default=Decimal('0.00'),
+        validators=[MinValueValidator(Decimal('0.00'))],
+        help_text="CD1% amount (1% if broker = V, else 0, rounded to 0)"
+    )
+    
+    # Total calculations
     total_deduction_amount = models.DecimalField(
         max_digits=10,
         decimal_places=2,
         default=Decimal('0.00'),
         validators=[MinValueValidator(Decimal('0.00'))],
-        help_text="Total deduction amount"
+        help_text="Total deduction amount (excluding TDS and CD1%)"
     )
     
     final_amount = models.DecimalField(
@@ -335,7 +379,7 @@ class WeightBridgeDeduction(models.Model):
         decimal_places=2,
         default=Decimal('0.00'),
         validators=[MinValueValidator(Decimal('0.00'))],
-        help_text="Final amount after deductions"
+        help_text="Final amount: original_amount - total_deduction - TDS + CD1%"
     )
     
     # Review and remarks
@@ -366,63 +410,74 @@ class WeightBridgeDeduction(models.Model):
         # Calculate total bags
         self.total_bags = self.jute_bags_count + self.plastic_bags_count
         
-        # Calculate moisture deduction
+        # Calculate moisture deduction (placeholder - you can add moisture config logic here)
         if self.moisture_content and self.weight_entry.net_weight:
-            # Find applicable moisture config
-            try:
-                moisture_config = MoistureDeductionConfig.objects.filter(
-                    min_moisture__lte=self.moisture_content,
-                    max_moisture__gte=self.moisture_content,
-                    is_active=True
-                ).first()
-                
-                if moisture_config:
-                    self.moisture_deduction_percentage = moisture_config.deduction_percentage
-                    self.moisture_deduction_amount = (
-                        self.weight_entry.net_weight * 
-                        self.moisture_deduction_percentage / 100
-                    )
-                else:
-                    self.moisture_deduction_percentage = Decimal('0.00')
-                    self.moisture_deduction_amount = Decimal('0.00')
-            except MoistureDeductionConfig.DoesNotExist:
-                self.moisture_deduction_percentage = Decimal('0.00')
-                self.moisture_deduction_amount = Decimal('0.00')
+            # This is a placeholder - you can implement moisture deduction logic
+            self.moisture_deduction_amount = Decimal('0.00')
         else:
-            self.moisture_deduction_percentage = Decimal('0.00')
             self.moisture_deduction_amount = Decimal('0.00')
         
-        # Calculate bardana deductions
+        # Calculate bardana deduction (placeholder - you can add bardana config logic here)
+        self.bardana_deduction_amount = Decimal('0.00')
+        
+        # Get dalali factor from config or use default
         try:
-            jute_config = BardanaDeductionConfig.objects.filter(
-                bardana_type='jute',
+            config = DeductionConfig.objects.filter(
+                broker=self.broker,
+                op_inop=self.op_inop,
+                up_oup=self.up_oup,
                 is_active=True
             ).first()
-            if jute_config:
-                self.jute_deduction_amount = self.jute_bags_count * jute_config.deduction_per_bag
-            else:
-                self.jute_deduction_amount = Decimal('0.00')
-        except BardanaDeductionConfig.DoesNotExist:
-            self.jute_deduction_amount = Decimal('0.00')
+            dalali_factor = config.dalali_factor if config else Decimal('6.00')
+        except:
+            dalali_factor = Decimal('6.00')
         
-        try:
-            plastic_config = BardanaDeductionConfig.objects.filter(
-                bardana_type='plastic',
-                is_active=True
-            ).first()
-            if plastic_config:
-                self.plastic_deduction_amount = self.plastic_bags_count * plastic_config.deduction_per_bag
-            else:
-                self.plastic_deduction_amount = Decimal('0.00')
-        except BardanaDeductionConfig.DoesNotExist:
-            self.plastic_deduction_amount = Decimal('0.00')
+        # Calculate dalali amount
+        if self.broker.lower() != 'v':
+            # dalali = dalali_factor * bill_weight (round up)
+            self.dalali_amount = math.ceil(dalali_factor * self.weight_entry.net_weight)
+        else:
+            self.dalali_amount = Decimal('0.00')
         
-        # Calculate total deduction
+        # Calculate labour amount
+        # labour = dalali_factor * bill_weight (round up)
+        self.labour_amount = math.ceil(dalali_factor * self.weight_entry.net_weight)
+        
+        # Calculate TDS amount
+        if self.op_inop.lower() == 'inop':
+            # TDS = 5% of bill amount
+            self.tds_amount = math.floor(self.weight_entry.total_amt * Decimal('5') / Decimal('100'))
+        else:
+            # TDS = 0.1% of bill amount
+            self.tds_amount = math.floor(self.weight_entry.total_amt * Decimal('0.1') / Decimal('100'))
+        
+        # Calculate CD1% amount
+        if self.broker.lower() == 'v':
+            # CD1% = 1% of final amount (G7 in your formula)
+            # Assuming G7 is the final amount before CD1% deduction
+            amount_before_cd1 = self.weight_entry.total_amt - (
+                self.moisture_deduction_amount + 
+                self.bardana_deduction_amount + 
+                self.dalali_amount + 
+                self.labour_amount + 
+                self.tds_amount
+            )
+            self.cd1_percentage_amount = math.floor(amount_before_cd1 * Decimal('1') / Decimal('100'))
+        else:
+            self.cd1_percentage_amount = Decimal('0.00')
+        
+        # Calculate total deduction (excluding TDS and CD1%)
         self.total_deduction_amount = (
             self.moisture_deduction_amount +
-            self.jute_deduction_amount +
-            self.plastic_deduction_amount
+            self.bardana_deduction_amount +
+            self.dalali_amount +
+            self.labour_amount
         )
         
-        # Calculate final amount
-        self.final_amount = self.weight_entry.total_amt - self.total_deduction_amount 
+        # Calculate final amount: original_amount - total_deduction - TDS + CD1%
+        self.final_amount = (
+            self.weight_entry.total_amt - 
+            self.total_deduction_amount - 
+            self.tds_amount + 
+            self.cd1_percentage_amount
+        ) 

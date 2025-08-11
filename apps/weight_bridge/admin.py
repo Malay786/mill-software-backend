@@ -1,8 +1,7 @@
 from django.contrib import admin
 from .models import (
     WeightBridgeEntry,
-    MoistureDeductionConfig,
-    BardanaDeductionConfig,
+    DeductionConfig,
     WeightBridgeDeduction
 )
 
@@ -32,37 +31,20 @@ class WeightBridgeEntryAdmin(admin.ModelAdmin):
     )
 
 
-@admin.register(MoistureDeductionConfig)
-class MoistureDeductionConfigAdmin(admin.ModelAdmin):
-    list_display = ['min_moisture', 'max_moisture', 'deduction_percentage', 'description', 'is_active']
-    list_filter = ['is_active', 'created_at']
-    search_fields = ['description']
+@admin.register(DeductionConfig)
+class DeductionConfigAdmin(admin.ModelAdmin):
+    list_display = ['bardana_type', 'broker', 'op_inop', 'up_oup', 'dalali_factor', 'is_active']
+    list_filter = ['bardana_type', 'broker', 'op_inop', 'up_oup', 'is_active', 'created_at']
+    search_fields = ['broker', 'bardana_type']
     readonly_fields = ['config_id', 'created_at', 'updated_at']
-    ordering = ['min_moisture']
+    ordering = ['bardana_type', 'broker']
     
     fieldsets = (
         ('Configuration', {
-            'fields': ('config_id', 'min_moisture', 'max_moisture', 'deduction_percentage', 'description')
+            'fields': ('config_id', 'bardana_type', 'dalali_factor')
         }),
-        ('Status', {
-            'fields': ('is_active',)
-        }),
-        ('Timestamps', {
-            'fields': ('created_at', 'updated_at'),
-            'classes': ('collapse',)
-        }),
-    )
-
-
-@admin.register(BardanaDeductionConfig)
-class BardanaDeductionConfigAdmin(admin.ModelAdmin):
-    list_display = ['bardana_type', 'deduction_per_bag', 'is_active']
-    list_filter = ['bardana_type', 'is_active', 'created_at']
-    readonly_fields = ['config_id', 'created_at', 'updated_at']
-    
-    fieldsets = (
-        ('Configuration', {
-            'fields': ('config_id', 'bardana_type', 'deduction_per_bag')
+        ('Broker Details', {
+            'fields': ('broker', 'op_inop', 'up_oup')
         }),
         ('Status', {
             'fields': ('is_active',)
@@ -77,15 +59,16 @@ class BardanaDeductionConfigAdmin(admin.ModelAdmin):
 @admin.register(WeightBridgeDeduction)
 class WeightBridgeDeductionAdmin(admin.ModelAdmin):
     list_display = [
-        'weight_entry', 'protein_content', 'moisture_content', 
+        'weight_entry', 'broker', 'op_inop', 'up_oup', 'protein_content', 'moisture_content', 
         'total_deduction_amount', 'final_amount', 'created_at'
     ]
-    list_filter = ['created_at', 'weight_entry__supplier']
+    list_filter = ['created_at', 'weight_entry__supplier', 'broker', 'op_inop', 'up_oup']
     search_fields = ['weight_entry__vehicle_no', 'weight_entry__supplier__name']
     readonly_fields = [
         'deduction_id', 'moisture_deduction_percentage', 'moisture_deduction_amount',
-        'jute_deduction_amount', 'plastic_deduction_amount', 'total_bags',
-        'total_deduction_amount', 'final_amount', 'created_at', 'updated_at'
+        'total_bags', 'bardana_deduction_amount', 'dalali_amount', 'labour_amount',
+        'tds_amount', 'cd1_percentage_amount', 'total_deduction_amount', 'final_amount',
+        'created_at', 'updated_at'
     ]
     date_hierarchy = 'created_at'
     
@@ -99,10 +82,14 @@ class WeightBridgeDeductionAdmin(admin.ModelAdmin):
         ('Bardana Details', {
             'fields': ('jute_bags_count', 'plastic_bags_count')
         }),
+        ('Broker and Status', {
+            'fields': ('broker', 'op_inop', 'up_oup')
+        }),
         ('Calculated Deductions', {
             'fields': (
                 'moisture_deduction_percentage', 'moisture_deduction_amount',
-                'jute_deduction_amount', 'plastic_deduction_amount'
+                'bardana_deduction_amount', 'dalali_amount', 'labour_amount',
+                'tds_amount', 'cd1_percentage_amount'
             ),
             'classes': ('collapse',)
         }),

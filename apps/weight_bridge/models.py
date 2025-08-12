@@ -87,6 +87,12 @@ class WeightBridgeEntry(models.Model):
         help_text="Rate per unit"
     )
     
+    # Truck status
+    truckout = models.BooleanField(
+        default=False,
+        help_text="Whether the truck has left the premises"
+    )
+    
     # Timestamps
     created_at = models.DateTimeField(
         auto_now_add=True,

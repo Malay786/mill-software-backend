@@ -552,6 +552,162 @@ GET /api/v1/weight-bridge/api/entries/without_deductions/
 Authorization: Bearer <access_token>
 ```
 
+##### Get Today's Vehicle Numbers
+```http
+GET /api/v1/weight-bridge/api/entries/today_vehicles/
+Authorization: Bearer <access_token>
+```
+
+**Response:**
+```json
+{
+  "date": "2024-01-15",
+  "vehicle_count": 3,
+  "vehicles": [
+    "MH12AB1234",
+    "MH12CD5678",
+    "MH12EF9012"
+  ]
+}
+```
+
+##### Get Vehicle Details
+```http
+GET /api/v1/weight-bridge/api/entries/vehicle_details/?vehicle_no=MH12AB1234
+Authorization: Bearer <access_token>
+```
+
+**Query Parameters:**
+- `vehicle_no`: Vehicle number (required)
+
+**Response:**
+```json
+{
+  "vehicle_no": "MH12AB1234",
+  "total_entries": 2,
+  "entries": [
+    {
+      "weight_entry_id": "uuid",
+      "vehicle_no": "MH12AB1234",
+      "tare_weight": 5000.00,
+      "gross_weight": 15000.50,
+      "net_weight": 10000.50,
+      "supplier": {
+        "name": "ABC Suppliers Pvt Ltd",
+        "license_no": "LIC123456",
+        "mandi_samiti_name": "Agra Mandi Samiti"
+      },
+      "bag_quantity": 100,
+      "rate": 1000.00,
+      "total_amount": 100000.00,
+      "entry_time": "2024-01-15T10:30:00Z",
+      "created_at": "2024-01-15T10:30:00Z",
+      "deduction": {
+        "deduction_id": "uuid",
+        "total_deduction_amount": 5000.00,
+        "final_amount": 95000.00,
+        "broker": "k",
+        "op_inop": "op",
+        "up_oup": "up",
+        "moisture_content": 12.5,
+        "protein_content": 8.2
+      }
+    }
+  ]
+}
+```
+
+##### Get Today's Summary
+```http
+GET /api/v1/weight-bridge/api/entries/today_summary/
+Authorization: Bearer <access_token>
+```
+
+**Response:**
+```json
+{
+  "date": "2024-01-15",
+  "total_entries": 3,
+  "entries": [
+    {
+      "vehicle_no": "MH12AB1234",
+      "tare_weight": 5000.00,
+      "bill_weight": 10000.50,
+      "supplier": "ABC Suppliers Pvt Ltd",
+      "bag_quantity": 100,
+      "mandi_samiti_name": "Agra Mandi Samiti",
+      "supplier_license_no": "LIC123456",
+      "rate": 1000.00,
+      "total_amount": 100000.00,
+      "entry_time": "2024-01-15 10:30:00",
+      "weight_entry_id": "uuid"
+    },
+    {
+      "vehicle_no": "MH12CD5678",
+      "tare_weight": 4000.00,
+      "bill_weight": 8000.00,
+      "supplier": "XYZ Traders",
+      "bag_quantity": 80,
+      "mandi_samiti_name": "Delhi Mandi Samiti",
+      "supplier_license_no": "LIC789012",
+      "rate": 1000.00,
+      "total_amount": 80000.00,
+      "entry_time": "2024-01-15 11:00:00",
+      "weight_entry_id": "uuid"
+    }
+  ]
+}
+```
+
+##### Mark Truck as Out
+```http
+POST /api/v1/weight-bridge/api/entries/truck_out/
+Authorization: Bearer <access_token>
+Content-Type: application/json
+
+{
+  "vehicle_no": "MH12AB1234"
+}
+```
+
+**Response:**
+```json
+{
+  "message": "Truck MH12AB1234 marked as out successfully",
+  "weight_entry": {
+    "weight_entry_id": "uuid",
+    "vehicle_no": "MH12AB1234",
+    "gross_weight": 15000.50,
+    "tare_weight": 5000.00,
+    "net_weight": 10000.50,
+    "supplier": {
+      "supplier_id": "uuid",
+      "name": "ABC Suppliers Pvt Ltd"
+    },
+    "entry_time": "2024-01-15T10:30:00Z",
+    "total_amt": 100000.00,
+    "bag_quantity": 100,
+    "rate": 1000.00,
+    "truckout": true,
+    "created_at": "2024-01-15T10:30:00Z",
+    "updated_at": "2024-01-15T11:45:00Z"
+  }
+}
+```
+
+**Error Responses:**
+```json
+{
+  "error": "vehicle_no is required in request body"
+}
+```
+
+```json
+{
+  "error": "No active entry found for vehicle MH12AB1234 or truck is already marked as out"
+}
+```
+
 #### Deduction Configurations
 
 ##### List Configurations

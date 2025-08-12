@@ -235,4 +235,10 @@ docker-compose.prod.yml
 webpack-stats.json
 
 # Gunicorn
-gunicorn.conf.py 
+gunicorn.conf.py
+
+# Test files
+comprehensive_api_test.py
+run_tests.py
+TEST_README.md
+test_results.json 

@@ -28,7 +28,7 @@ class WeightBridgeEntryViewSet(viewsets.ModelViewSet):
     serializer_class = WeightBridgeEntrySerializer
     permission_classes = [IsAuthenticated]
     filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
-    filterset_fields = ['vehicle_no', 'supplier', 'entry_time']
+    filterset_fields = ['vehicle_no', 'supplier', 'entry_time', 'truckout']
     search_fields = ['vehicle_no', 'supplier__name']
     ordering_fields = ['entry_time', 'net_weight', 'total_amt']
     ordering = ['-entry_time']
@@ -60,6 +60,173 @@ class WeightBridgeEntryViewSet(viewsets.ModelViewSet):
         
         serializer = self.get_serializer(queryset, many=True)
         return Response(serializer.data)
+    
+    @action(detail=False, methods=['get'])
+    def today_vehicles(self, request):
+        """Get all vehicle numbers that came today."""
+        today = timezone.now().date()
+        
+        # Get all vehicle numbers from today's entries
+        today_vehicles = self.queryset.filter(
+            entry_time__date=today
+        ).values_list('vehicle_no', flat=True).distinct()
+        
+        return Response({
+            'date': today.isoformat(),
+            'vehicle_count': len(today_vehicles),
+            'vehicles': list(today_vehicles)
+        })
+    
+    @action(detail=False, methods=['get'])
+    def vehicle_details(self, request):
+        """Get detailed information for a specific vehicle number."""
+        vehicle_no = request.query_params.get('vehicle_no')
+        
+        if not vehicle_no:
+            return Response(
+                {"error": "vehicle_no parameter is required"},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+        
+        # Get all entries for this vehicle number
+        vehicle_entries = self.queryset.filter(vehicle_no=vehicle_no).order_by('-entry_time')
+        
+        if not vehicle_entries.exists():
+            return Response(
+                {"error": f"No entries found for vehicle number: {vehicle_no}"},
+                status=status.HTTP_404_NOT_FOUND
+            )
+        
+        # Prepare detailed information
+        vehicle_details = []
+        
+        for entry in vehicle_entries:
+            detail = {
+                'weight_entry_id': entry.weight_entry_id,
+                'vehicle_no': entry.vehicle_no,
+                'tare_weight': float(entry.tare_weight),
+                'gross_weight': float(entry.gross_weight),
+                'net_weight': float(entry.net_weight),
+                'supplier': {
+                    'name': entry.supplier.name,
+                    'license_no': entry.supplier.license_no,
+                    'mandi_samiti_name': entry.supplier.mandi_samiti_name or '',
+                },
+                'bag_quantity': entry.bag_quantity,
+                'rate': float(entry.rate),
+                'total_amount': float(entry.total_amt),
+                'entry_time': entry.entry_time.isoformat(),
+                'created_at': entry.created_at.isoformat()
+            }
+            
+            # Try to get deduction information if available
+            try:
+                deduction = WeightBridgeDeduction.objects.get(weight_entry=entry)
+                detail['deduction'] = {
+                    'deduction_id': deduction.deduction_id,
+                    'total_deduction_amount': float(deduction.total_deduction_amount),
+                    'final_amount': float(deduction.final_amount),
+                    'broker': deduction.broker,
+                    'op_inop': deduction.op_inop,
+                    'up_oup': deduction.up_oup,
+                    'moisture_content': float(deduction.moisture_content) if deduction.moisture_content else None,
+                    'protein_content': float(deduction.protein_content) if deduction.protein_content else None,
+                }
+            except WeightBridgeDeduction.DoesNotExist:
+                detail['deduction'] = None
+            
+            vehicle_details.append(detail)
+        
+        return Response({
+            'vehicle_no': vehicle_no,
+            'total_entries': len(vehicle_details),
+            'entries': vehicle_details
+        })
+    
+    @action(detail=False, methods=['get'])
+    def today_summary(self, request):
+        """Get detailed summary of all today's weight bridge entries with required fields."""
+        today = timezone.now().date()
+        
+        # Get all today's entries
+        today_entries = self.queryset.filter(
+            entry_time__date=today
+        ).select_related('supplier').order_by('-entry_time')
+        
+        if not today_entries.exists():
+            return Response({
+                'date': today.isoformat(),
+                'message': 'No entries found for today',
+                'entries': []
+            })
+        
+        # Prepare summary with required fields
+        entries_summary = []
+        
+        for entry in today_entries:
+            # Get bill weight (net weight)
+            bill_weight = entry.net_weight
+            
+            summary = {
+                'vehicle_no': entry.vehicle_no,
+                'tare_weight': float(entry.tare_weight),
+                'bill_weight': float(bill_weight),
+                'supplier': entry.supplier.name,
+                'bag_quantity': entry.bag_quantity,
+                'mandi_samiti_name': entry.supplier.mandi_samiti_name or '',
+                'supplier_license_no': entry.supplier.license_no,
+                'rate': float(entry.rate),
+                'total_amount': float(entry.total_amt),
+                'entry_time': entry.entry_time.strftime('%Y-%m-%d %H:%M:%S'),
+                'weight_entry_id': str(entry.weight_entry_id)
+            }
+            
+            entries_summary.append(summary)
+        
+        return Response({
+            'date': today.isoformat(),
+            'total_entries': len(entries_summary),
+            'entries': entries_summary
+        })
+    
+    @action(detail=False, methods=['post'])
+    def truck_out(self, request):
+        """Mark a truck as out (left the premises) using vehicle number."""
+        vehicle_no = request.data.get('vehicle_no')
+        
+        if not vehicle_no:
+            return Response(
+                {"error": "vehicle_no is required in request body"},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+        
+        try:
+            # Get the most recent entry for this vehicle that is not marked as out
+            weight_entry = self.queryset.filter(
+                vehicle_no=vehicle_no,
+                truckout=False
+            ).order_by('-entry_time').first()
+            
+            if not weight_entry:
+                return Response(
+                    {"error": f"No active entry found for vehicle {vehicle_no} or truck is already marked as out"},
+                    status=status.HTTP_404_NOT_FOUND
+                )
+            
+            weight_entry.truckout = True
+            weight_entry.save()
+            
+            serializer = self.get_serializer(weight_entry)
+            return Response({
+                "message": f"Truck {vehicle_no} marked as out successfully",
+                "weight_entry": serializer.data
+            })
+            
+        except Exception as e:
+            return Response(
+                {"detail": f"Error marking truck as out: {str(e)}"},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
 
 
 class DeductionConfigViewSet(viewsets.ModelViewSet):

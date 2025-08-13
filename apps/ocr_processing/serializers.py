@@ -94,7 +94,7 @@ class WeightBridgeEntryRequestSerializer(serializers.Serializer):
     session_id = serializers.UUIDField()
     gross_weight = serializers.DecimalField(max_digits=10, decimal_places=2)
     tare_weight = serializers.DecimalField(max_digits=10, decimal_places=2)
-    supplier_id = serializers.CharField()
+    supplier_id = serializers.CharField(required=False, allow_blank=True)
 
 
 class ValidationResultsSerializer(serializers.Serializer):

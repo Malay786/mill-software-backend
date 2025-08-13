@@ -3,6 +3,7 @@ from datetime import datetime
 from typing import Dict, List, Optional, Any, Tuple
 from decimal import Decimal
 from django.contrib.auth import get_user_model
+from django.utils import timezone
 from apps.suppliers.models import Supplier
 from apps.weight_bridge.models import WeightBridgeEntry
 from .redis_service import OCRRedisService, DocumentType, OCRDataStatus
@@ -18,23 +19,34 @@ class OCRValidationService:
     def validate_session(self, session_id: str, validated_by: User) -> Dict[str, Any]:
         """Validate a complete OCR session and prepare for weight bridge"""
         try:
+            print(f"DEBUG: Starting validation for session {session_id}")
+            
             # Get session data
             session_data = self.redis_service.get_session_data(session_id)
             if not session_data:
+                print(f"DEBUG: Session data not found for {session_id}")
                 return {
                     'success': False,
                     'error': 'Session not found'
                 }
             
+            print(f"DEBUG: Session data retrieved, vehicle: {session_data.get('vehicle_number')}")
+            
             # Check if all required documents are present
             validation_result = self._validate_required_documents(session_data)
             if not validation_result['success']:
+                print(f"DEBUG: Required documents validation failed: {validation_result['error']}")
                 return validation_result
+            
+            print(f"DEBUG: Required documents validation passed")
             
             # Extract and validate data from documents
             extracted_data = self._extract_and_validate_data(session_data)
             if not extracted_data['success']:
+                print(f"DEBUG: Data extraction failed: {extracted_data['error']}")
                 return extracted_data
+            
+            print(f"DEBUG: Data extraction passed")
             
             # Prepare weight bridge data
             weight_bridge_data = self._prepare_weight_bridge_data(
@@ -56,7 +68,9 @@ class OCRValidationService:
             self.redis_service.store_validation_results(session_id, validation_results)
             
             # Mark as ready for weight bridge
-            self.redis_service.mark_ready_for_weight_bridge(session_id, weight_bridge_data)
+            print(f"DEBUG: Marking session {session_id} as ready for weight bridge")
+            success = self.redis_service.mark_ready_for_weight_bridge(session_id, weight_bridge_data)
+            print(f"DEBUG: mark_ready_for_weight_bridge result: {success}")
             
             return {
                 'success': True,
@@ -173,6 +187,9 @@ class OCRValidationService:
                 'validation_errors': validation_errors
             }
         
+        # Add is_up_vehicle flag to extracted data
+        extracted_data['is_up_vehicle'] = is_up_vehicle
+        
         return {
             'success': True,
             'data': extracted_data,
@@ -227,9 +244,21 @@ class OCRValidationService:
     def _prepare_weight_bridge_data(self, session_data: Dict[str, Any], 
                                   extracted_data: Dict[str, Any]) -> Dict[str, Any]:
         """Prepare data for weight bridge entry"""
+        # Try to get supplier_id from supplier table based on supplier_name
+        supplier_id = None
+        supplier_name = extracted_data.get('supplier_name', '')
+        if supplier_name:
+            try:
+                supplier = Supplier.objects.get(name__iexact=supplier_name)
+                supplier_id = str(supplier.supplier_id)
+            except Supplier.DoesNotExist:
+                # If supplier not found, we'll handle this in create_weight_bridge_entry
+                pass
+        
         weight_bridge_data = {
             'vehicle_no': extracted_data.get('vehicle_number', ''),
-            'supplier_name': extracted_data.get('supplier_name', ''),
+            'supplier_name': supplier_name,
+            'supplier_id': supplier_id,  # Add supplier_id if found
             'product_name': extracted_data.get('product_name', ''),
             'rate': extracted_data.get('rate', 0),
             'bag_quantity': extracted_data.get('bag_count', 0),
@@ -244,7 +273,7 @@ class OCRValidationService:
     def create_weight_bridge_entry(self, session_id: str, 
                                  gross_weight: Decimal, 
                                  tare_weight: Decimal,
-                                 supplier_id: str) -> Dict[str, Any]:
+                                 supplier_id: str = None) -> Dict[str, Any]:
         """Create weight bridge entry from validated OCR data"""
         try:
             # Get session data
@@ -262,17 +291,38 @@ class OCRValidationService:
                     'error': 'Session not ready for weight bridge entry'
                 }
             
-            # Get supplier
-            try:
-                supplier = Supplier.objects.get(supplier_id=supplier_id)
-            except Supplier.DoesNotExist:
-                return {
-                    'success': False,
-                    'error': 'Supplier not found'
-                }
-            
             # Get weight bridge data from session
             weight_bridge_data = session_data.get('weight_bridge_data', {})
+            
+            # Get supplier - try from weight_bridge_data first, then from parameter
+            supplier = None
+            if not supplier_id and weight_bridge_data.get('supplier_id'):
+                supplier_id = weight_bridge_data.get('supplier_id')
+            
+            if supplier_id:
+                try:
+                    supplier = Supplier.objects.get(supplier_id=supplier_id)
+                except Supplier.DoesNotExist:
+                    return {
+                        'success': False,
+                        'error': f'Supplier with ID {supplier_id} not found'
+                    }
+            else:
+                # Try to find supplier by name from OCR data
+                supplier_name = weight_bridge_data.get('supplier_name', '')
+                if supplier_name:
+                    try:
+                        supplier = Supplier.objects.get(name__iexact=supplier_name)
+                    except Supplier.DoesNotExist:
+                        return {
+                            'success': False,
+                            'error': f'Supplier "{supplier_name}" not found in database. Please add this supplier first.'
+                        }
+                else:
+                    return {
+                        'success': False,
+                        'error': 'No supplier information found in OCR data'
+                    }
             
             # Create weight bridge entry
             weight_entry = WeightBridgeEntry(
@@ -280,7 +330,7 @@ class OCRValidationService:
                 gross_weight=gross_weight,
                 tare_weight=tare_weight,
                 supplier=supplier,
-                entry_time=datetime.now(),
+                entry_time=timezone.now(),
                 total_amt=weight_bridge_data.get('total_amt', 0),
                 bag_quantity=weight_bridge_data.get('bag_quantity', 0),
                 rate=weight_bridge_data.get('rate', 0)

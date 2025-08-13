@@ -2,6 +2,7 @@ import json
 import uuid
 from datetime import datetime, timedelta
 from typing import Dict, List, Optional, Any
+from decimal import Decimal
 from django.core.cache import caches
 from django.conf import settings
 from django.contrib.auth import get_user_model
@@ -31,6 +32,19 @@ class OCRRedisService:
     def __init__(self):
         self.cache = caches['ocr_data']
         self.timeout = settings.OCR_CACHE_TIMEOUT
+    
+    def _convert_decimals_to_float(self, obj):
+        """Convert Decimal and UUID objects to JSON serializable types"""
+        if isinstance(obj, Decimal):
+            return float(obj)
+        elif hasattr(obj, 'hex'):  # UUID objects have hex method
+            return str(obj)
+        elif isinstance(obj, dict):
+            return {key: self._convert_decimals_to_float(value) for key, value in obj.items()}
+        elif isinstance(obj, list):
+            return [self._convert_decimals_to_float(item) for item in obj]
+        else:
+            return obj
     
     def _get_session_key(self, session_id: str) -> str:
         """Generate Redis key for OCR session"""
@@ -160,15 +174,17 @@ class OCRRedisService:
     def store_validation_results(self, session_id: str, validation_data: Dict[str, Any]) -> bool:
         """Store validation results for a session"""
         try:
-            validation_data['validated_at'] = datetime.now().isoformat()
+            # Convert validation_data to be JSON serializable
+            serializable_data = self._convert_decimals_to_float(validation_data)
+            serializable_data['validated_at'] = datetime.now().isoformat()
+            
             self.cache.set(
                 self._get_validation_key(session_id),
-                json.dumps(validation_data),
+                json.dumps(serializable_data),
                 self.timeout
             )
             
-            # Update session status
-            self.update_session_status(session_id, OCRDataStatus.VALIDATED)
+            # Don't update session status here - let mark_ready_for_weight_bridge handle it
             return True
         except Exception as e:
             print(f"Error storing validation results: {e}")
@@ -177,17 +193,31 @@ class OCRRedisService:
     def mark_ready_for_weight_bridge(self, session_id: str, weight_bridge_data: Dict[str, Any]) -> bool:
         """Mark session as ready for weight bridge entry"""
         try:
+            print(f"DEBUG: mark_ready_for_weight_bridge called for session {session_id}")
             session_key = self._get_session_key(session_id)
+            print(f"DEBUG: Session key: {session_key}")
+            
             session_data = self.cache.get(session_key)
+            print(f"DEBUG: Session data found: {session_data is not None}")
+            
             if session_data:
                 session = json.loads(session_data)
+                print(f"DEBUG: Current session status: {session.get('status')}")
+                
                 session['status'] = OCRDataStatus.READY_FOR_WEIGHT_BRIDGE
-                session['weight_bridge_data'] = weight_bridge_data
+                # Convert Decimal objects to float before storing
+                session['weight_bridge_data'] = self._convert_decimals_to_float(weight_bridge_data)
                 session['ready_at'] = datetime.now().isoformat()
                 session['weight_bridge_ready'] = True
-                self.cache.set(session_key, json.dumps(session), self.timeout)
+                
+                print(f"DEBUG: Updated session status to: {session['status']}")
+                
+                result = self.cache.set(session_key, json.dumps(session), self.timeout)
+                print(f"DEBUG: Cache set result: {result}")
                 return True
-            return False
+            else:
+                print(f"DEBUG: No session data found for key: {session_key}")
+                return False
         except Exception as e:
             print(f"Error marking ready for weight bridge: {e}")
             return False

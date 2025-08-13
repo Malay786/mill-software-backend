@@ -904,103 +904,489 @@ Authorization: Bearer <access_token>
 
 ### 7. OCR Processing (`/api/v1/ocr/`)
 
-#### Upload Document
+The OCR system provides comprehensive document processing capabilities for agricultural supply chain management. It supports multiple document types and follows a session-based workflow.
+
+#### Session Management
+
+##### Create OCR Session
 ```http
-POST /api/v1/ocr/upload/
+POST /api/v1/ocr/create-session/
+Authorization: Bearer <access_token>
+```
+
+**Response:**
+```json
+{
+  "success": true,
+  "message": "OCR session created successfully. Please scan bill document first to extract vehicle number.",
+  "data": {
+    "session_id": "uuid",
+    "vehicle_number": null,
+    "status": "UPLOADED",
+    "next_step": "Scan bill document to extract vehicle number"
+  }
+}
+```
+
+##### Get Session Details
+```http
+GET /api/v1/ocr/{session_id}/session-details/
+Authorization: Bearer <access_token>
+```
+
+**Response:**
+```json
+{
+  "success": true,
+  "data": {
+    "session_id": "uuid",
+    "vehicle_number": "UP32AB1234",
+    "status": "READY_FOR_WEIGHT_BRIDGE",
+    "documents_data": {
+      "BILL": {
+        "extracted_data": {...},
+        "validation_data": {...},
+        "confidence_score": 95.5
+      },
+      "NINE_HOUR": {...},
+      "GATE_PASS": {...}
+    },
+    "weight_bridge_ready": true,
+    "weight_bridge_data": {
+      "vehicle_no": "UP32AB1234",
+      "supplier_name": "ABC Trading Company",
+      "supplier_id": "uuid",
+      "product_name": "Wheat",
+      "rate": 2500.0,
+      "bag_quantity": "40",
+      "total_amt": 250000.0,
+      "is_up_vehicle": true
+    }
+  }
+}
+```
+
+##### Get All Sessions
+```http
+GET /api/v1/ocr/
+Authorization: Bearer <access_token>
+```
+
+**Response:**
+```json
+{
+  "success": true,
+  "data": [
+    {
+      "session_id": "uuid",
+      "vehicle_number": "UP32AB1234",
+      "status": "READY_FOR_WEIGHT_BRIDGE",
+      "created_at": "2024-01-15T10:30:00Z"
+    }
+  ]
+}
+```
+
+##### Discard Session
+```http
+DELETE /api/v1/ocr/{session_id}/discard-session/
+Authorization: Bearer <access_token>
+```
+
+**Response:**
+```json
+{
+  "success": true,
+  "message": "Session discarded successfully"
+}
+```
+
+#### Document Scanning (OCR Processing)
+
+##### Scan Bill Document
+```http
+POST /api/v1/ocr/scan/bill
 Authorization: Bearer <access_token>
 Content-Type: multipart/form-data
 
 {
-  "document_type": "BILL",
-  "file": <file>
+  "session_id": "uuid",
+  "file": <image_file>
 }
 ```
 
 **Response:**
 ```json
 {
-  "session_id": "uuid",
-  "status": "UPLOADED",
-  "message": "Document uploaded successfully"
-}
-```
-
-#### Get Session Status
-```http
-GET /api/v1/ocr/session/{session_id}/
-Authorization: Bearer <access_token>
-```
-
-**Response:**
-```json
-{
-  "session_id": "uuid",
-  "vehicle_number": "MH12AB1234",
-  "status": "COMPLETED",
-  "documents_uploaded": ["BILL"],
-  "documents_processed": ["BILL"],
-  "is_validated": false,
-  "weight_bridge_entry_created": false,
-  "created_at": "2024-01-15T10:30:00Z"
-}
-```
-
-#### Get OCR Results
-```http
-GET /api/v1/ocr/results/{session_id}/
-Authorization: Bearer <access_token>
-```
-
-**Response:**
-```json
-{
-  "session_id": "uuid",
-  "vehicle_number": "MH12AB1234",
-  "bill_data": {
-    "vehicle_number": "MH12AB1234",
-    "supplier_name": "ABC Suppliers",
-    "gross_weight": 15000.50,
-    "tare_weight": 5000.00,
-    "net_weight": 10000.50,
-    "total_amount": 100000.00,
-    "bag_quantity": 100,
-    "rate": 1000.00
-  },
-  "confidence_scores": {
-    "vehicle_number": 0.95,
-    "supplier_name": 0.88,
-    "gross_weight": 0.92
+  "success": true,
+  "data": {
+    "extracted_data": {
+      "supplier_name": "ABC Trading Company",
+      "receiver_name": "XYZ Industries",
+      "vehicle_number": "UP32AB1234",
+      "product_name": "Wheat",
+      "quantity": 1000.0,
+      "rate": 2500.0,
+      "value_of_supply": 250000.0,
+      "bag_count": "40"
+    },
+    "confidence_score": 95.5
   }
 }
 ```
 
-#### Validate OCR Results
+##### Scan 9-Hour Document
 ```http
-POST /api/v1/ocr/validate/{session_id}/
+POST /api/v1/ocr/scan/nine-hour
 Authorization: Bearer <access_token>
-Content-Type: application/json
+Content-Type: multipart/form-data
 
 {
-  "is_valid": true,
-  "corrections": {
-    "vehicle_number": "MH12AB1234",
-    "supplier_name": "ABC Suppliers Pvt Ltd"
+  "session_id": "uuid",
+  "file": <image_file>
+}
+```
+
+##### Scan Gate Pass Document
+```http
+POST /api/v1/ocr/scan/gate-pass
+Authorization: Bearer <access_token>
+Content-Type: multipart/form-data
+
+{
+  "session_id": "uuid",
+  "file": <image_file>
+}
+```
+
+##### Scan Anuyog Patra Document
+```http
+POST /api/v1/ocr/scan/anuyog-patra
+Authorization: Bearer <access_token>
+Content-Type: multipart/form-data
+
+{
+  "session_id": "uuid",
+  "file": <image_file>
+}
+```
+
+#### Document Validation
+
+##### Validate Bill Data
+```http
+POST /api/v1/ocr/validate/bill
+Authorization: Bearer <access_token>
+Content-Type: application/x-www-form-urlencoded
+
+{
+  "session_id": "uuid",
+  "validation_data[supplier_name]": "ABC Trading Company",
+  "validation_data[receiver_name]": "XYZ Industries",
+  "validation_data[vehicle_number]": "UP32AB1234",
+  "validation_data[product_name]": "Wheat",
+  "validation_data[quantity]": "1000",
+  "validation_data[rate]": "2500",
+  "validation_data[value_of_supply]": "250000",
+  "validation_data[bag_count]": "40"
+}
+```
+
+**Response:**
+```json
+{
+  "success": true,
+  "message": "Bill data validated successfully",
+  "data": {
+    "validation_status": "VALIDATED",
+    "validated_fields": ["supplier_name", "vehicle_number", "product_name"]
   }
 }
 ```
 
-#### Create Weight Bridge Entry from OCR
+##### Validate 9-Hour Data
 ```http
-POST /api/v1/ocr/create-weight-bridge-entry/{session_id}/
+POST /api/v1/ocr/validate/nine-hour
 Authorization: Bearer <access_token>
-Content-Type: application/json
+Content-Type: application/x-www-form-urlencoded
 
 {
-  "supplier_id": "supplier-uuid",
-  "corrections": {
-    "vehicle_number": "MH12AB1234",
-    "gross_weight": 15000.50,
-    "tare_weight": 5000.00
+  "session_id": "uuid",
+  "validation_data[supplier_name]": "ABC Trading Company",
+  "validation_data[receiver_name]": "XYZ Industries",
+  "validation_data[rate]": "2500",
+  "validation_data[total_amount]": "250000",
+  "validation_data[weight]": "1000"
+}
+```
+
+##### Validate Gate Pass Data
+```http
+POST /api/v1/ocr/validate/gate-pass
+Authorization: Bearer <access_token>
+Content-Type: application/x-www-form-urlencoded
+
+{
+  "session_id": "uuid",
+  "validation_data[supplier_name]": "ABC Trading Company",
+  "validation_data[receiver_name]": "XYZ Industries",
+  "validation_data[rate]": "2500",
+  "validation_data[total_amount]": "250000",
+  "validation_data[weight]": "1000",
+  "validation_data[product_name]": "Wheat"
+}
+```
+
+##### Validate Anuyog Patra Data
+```http
+POST /api/v1/ocr/validate/anuyog-patra
+Authorization: Bearer <access_token>
+Content-Type: application/x-www-form-urlencoded
+
+{
+  "session_id": "uuid",
+  "validation_data[supplier_name]": "ABC Trading Company",
+  "validation_data[receiver_name]": "XYZ Industries",
+  "validation_data[rate]": "2500",
+  "validation_data[total_amount]": "250000",
+  "validation_data[weight]": "1000",
+  "validation_data[product_name]": "Wheat"
+}
+```
+
+#### Document Saving
+
+##### Save Bill Data
+```http
+POST /api/v1/ocr/save/bill
+Authorization: Bearer <access_token>
+Content-Type: application/x-www-form-urlencoded
+
+{
+  "session_id": "uuid",
+  "extracted_data[supplier_name]": "ABC Trading Company",
+  "extracted_data[receiver_name]": "XYZ Industries",
+  "extracted_data[vehicle_number]": "UP32AB1234",
+  "extracted_data[product_name]": "Wheat",
+  "extracted_data[quantity]": "1000",
+  "extracted_data[rate]": "2500",
+  "extracted_data[value_of_supply]": "250000",
+  "extracted_data[bag_count]": "40",
+  "confidence_score": 95.5
+}
+```
+
+**Response:**
+```json
+{
+  "success": true,
+  "message": "Bill data saved successfully",
+  "data": {
+    "session_id": "uuid",
+    "document_type": "BILL",
+    "saved_fields": ["supplier_name", "vehicle_number", "product_name"]
+  }
+}
+```
+
+##### Save 9-Hour Data
+```http
+POST /api/v1/ocr/save/nine-hour
+Authorization: Bearer <access_token>
+Content-Type: application/x-www-form-urlencoded
+
+{
+  "session_id": "uuid",
+  "extracted_data[supplier_name]": "ABC Trading Company",
+  "extracted_data[receiver_name]": "XYZ Industries",
+  "extracted_data[rate]": "2500",
+  "extracted_data[total_amount]": "250000",
+  "extracted_data[weight]": "1000",
+  "confidence_score": 92.0
+}
+```
+
+##### Save Gate Pass Data
+```http
+POST /api/v1/ocr/save/gate-pass
+Authorization: Bearer <access_token>
+Content-Type: application/x-www-form-urlencoded
+
+{
+  "session_id": "uuid",
+  "extracted_data[supplier_name]": "ABC Trading Company",
+  "extracted_data[receiver_name]": "XYZ Industries",
+  "extracted_data[rate]": "2500",
+  "extracted_data[total_amount]": "250000",
+  "extracted_data[weight]": "1000",
+  "extracted_data[product_name]": "Wheat",
+  "confidence_score": 88.5
+}
+```
+
+##### Save Anuyog Patra Data
+```http
+POST /api/v1/ocr/save/anuyog-patra
+Authorization: Bearer <access_token>
+Content-Type: application/x-www-form-urlencoded
+
+{
+  "session_id": "uuid",
+  "extracted_data[supplier_name]": "ABC Trading Company",
+  "extracted_data[receiver_name]": "XYZ Industries",
+  "extracted_data[rate]": "2500",
+  "extracted_data[total_amount]": "250000",
+  "extracted_data[weight]": "1000",
+  "extracted_data[product_name]": "Wheat",
+  "confidence_score": 90.0
+}
+```
+
+#### Document Processing
+
+##### Compare Documents
+```http
+POST /api/v1/ocr/compare-documents
+Authorization: Bearer <access_token>
+Content-Type: application/x-www-form-urlencoded
+
+{
+  "session_id": "uuid"
+}
+```
+
+**Response:**
+```json
+{
+  "success": true,
+  "message": "Document comparison completed successfully",
+  "data": {
+    "validated_by": "user-uuid",
+    "validated_at": "2024-01-15T10:30:00Z",
+    "validation_status": "SUCCESS",
+    "extracted_data": {
+      "supplier_name": "ABC Trading Company",
+      "receiver_name": "XYZ Industries",
+      "product_name": "Wheat",
+      "vehicle_number": "UP32AB1234",
+      "rate": 2500.0,
+      "quantity": 1000.0,
+      "bag_count": "40",
+      "value_of_supply": 250000.0,
+      "nine_hour_weight": 1000.0,
+      "nine_hour_rate": 2500.0,
+      "nine_hour_total": 250000.0,
+      "gate_pass_weight": 1000.0,
+      "gate_pass_rate": 2500.0,
+      "gate_pass_total": 250000.0,
+      "is_up_vehicle": true
+    },
+    "weight_bridge_data": {
+      "vehicle_no": "UP32AB1234",
+      "supplier_name": "ABC Trading Company",
+      "supplier_id": "uuid",
+      "product_name": "Wheat",
+      "rate": 2500.0,
+      "bag_quantity": "40",
+      "total_amt": 250000.0,
+      "session_id": "uuid",
+      "is_up_vehicle": true,
+      "documents_processed": ["BILL", "NINE_HOUR", "GATE_PASS"]
+    },
+    "validation_errors": [],
+    "warnings": []
+  }
+}
+```
+
+##### Finalize Weight Bridge Entry
+```http
+POST /api/v1/ocr/finalize-entry
+Authorization: Bearer <access_token>
+Content-Type: application/x-www-form-urlencoded
+
+{
+  "session_id": "uuid",
+  "gross_weight": 25000.0,
+  "tare_weight": 8000.0,
+  "supplier_id": "uuid"  // Optional - will auto-detect from supplier_name
+}
+```
+
+**Response:**
+```json
+{
+  "success": true,
+  "message": "Weight bridge entry created successfully",
+  "data": {
+    "weight_bridge_entry_id": "uuid",
+    "net_weight": 17000.0,
+    "vehicle_no": "UP32AB1234",
+    "supplier_name": "ABC Trading Company",
+    "product_name": "Wheat",
+    "total_amt": 250000.0,
+    "bag_quantity": 40,
+    "rate": 2500.0
+  }
+}
+```
+
+#### Error Responses
+
+**Missing Required Documents:**
+```json
+{
+  "success": false,
+  "error": "Missing required documents: NINE_HOUR, GATE_PASS",
+  "missing_documents": ["NINE_HOUR", "GATE_PASS"]
+}
+```
+
+**Supplier Not Found:**
+```json
+{
+  "success": false,
+  "error": "Supplier \"Non-Existent Supplier XYZ\" not found in database. Please add this supplier first."
+}
+```
+
+**Session Not Found:**
+```json
+{
+  "success": false,
+  "error": "Session not found"
+}
+```
+
+**Validation Failed:**
+```json
+{
+  "success": false,
+  "error": "Document validation failed",
+  "validation_errors": [
+    "Vehicle number mismatch between documents",
+    "Supplier name inconsistency"
+  ]
+}
+```
+
+#### Document Types and Requirements
+
+**UP Vehicles (Vehicle numbers starting with UP):**
+- Required: BILL, NINE_HOUR, GATE_PASS
+- Optional: ANUYOG_PATRA
+
+**Non-UP Vehicles:**
+- Required: BILL, NINE_HOUR, GATE_PASS, ANUYOG_PATRA
+
+#### Workflow
+
+1. **Create Session** → Get session_id
+2. **Scan Documents** → Extract data using OCR
+3. **Validate Data** → Manually verify extracted information
+4. **Save Data** → Store validated data in session
+5. **Compare Documents** → Cross-validate all documents
+6. **Finalize Entry** → Create weight bridge entry
   }
 }
 ```

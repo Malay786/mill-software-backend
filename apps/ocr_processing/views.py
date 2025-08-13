@@ -280,11 +280,25 @@ class OCRProcessingViewSet(viewsets.ModelViewSet):
                 'error': 'Session ID is required'
             }, status=status.HTTP_400_BAD_REQUEST)
         
+        print(f"DEBUG: compare_documents called with session_id: {session_id}")
+        
         try:
             # Validate session
+            print(f"DEBUG: Calling validation_service.validate_session")
             validation_result = self.validation_service.validate_session(session_id, request.user)
+            print(f"DEBUG: validation_result: {validation_result}")
             
             if validation_result['success']:
+                # Update database session status
+                try:
+                    db_session = OCRSession.objects.get(session_id=session_id)
+                    db_session.status = ProcessingStatus.VALIDATED
+                    db_session.is_validated = True
+                    db_session.validated_by = request.user
+                    db_session.save()
+                except OCRSession.DoesNotExist:
+                    pass  # Session might not exist in database yet
+                
                 return Response({
                     'success': True,
                     'message': 'Document comparison completed successfully',
@@ -318,7 +332,7 @@ class OCRProcessingViewSet(viewsets.ModelViewSet):
         session_id = serializer.validated_data['session_id']
         gross_weight = serializer.validated_data['gross_weight']
         tare_weight = serializer.validated_data['tare_weight']
-        supplier_id = serializer.validated_data['supplier_id']
+        supplier_id = serializer.validated_data.get('supplier_id', None)
         
         try:
             # Create weight bridge entry
@@ -518,7 +532,6 @@ class OCRProcessingViewSet(viewsets.ModelViewSet):
         Validate extracted document data
         """
         session_id = request.data.get('session_id')
-        validation_data = request.data.get('validation_data', {})
         
         if not session_id:
             return Response({
@@ -527,6 +540,17 @@ class OCRProcessingViewSet(viewsets.ModelViewSet):
             }, status=status.HTTP_400_BAD_REQUEST)
         
         try:
+            # Parse form data with bracket notation into nested dictionary
+            validation_data = {}
+            for key, value in request.data.items():
+                if key.startswith('validation_data[') and key.endswith(']'):
+                    # Extract field name from bracket notation
+                    field_name = key[17:-1]  # Remove 'validation_data[' and ']'
+                    validation_data[field_name] = value
+                elif key == 'validation_data' and isinstance(value, dict):
+                    # Handle case where validation_data is already a dict
+                    validation_data = value
+            
             # Get document data from Redis
             doc_data = self.redis_service.get_document_data(session_id, document_type)
             
@@ -575,7 +599,6 @@ class OCRProcessingViewSet(viewsets.ModelViewSet):
         Temporarily save document data
         """
         session_id = request.data.get('session_id')
-        extracted_data = request.data.get('extracted_data', {})
         
         if not session_id:
             return Response({
@@ -584,6 +607,17 @@ class OCRProcessingViewSet(viewsets.ModelViewSet):
             }, status=status.HTTP_400_BAD_REQUEST)
         
         try:
+            # Parse form data with bracket notation into nested dictionary
+            extracted_data = {}
+            for key, value in request.data.items():
+                if key.startswith('extracted_data[') and key.endswith(']'):
+                    # Extract field name from bracket notation
+                    field_name = key[15:-1]  # Remove 'extracted_data[' and ']'
+                    extracted_data[field_name] = value
+                elif key == 'extracted_data' and isinstance(value, dict):
+                    # Handle case where extracted_data is already a dict
+                    extracted_data = value
+            
             # Store document data in Redis
             success = self.redis_service.store_document_data(
                 session_id=session_id,
@@ -593,6 +627,19 @@ class OCRProcessingViewSet(viewsets.ModelViewSet):
             )
             
             if success:
+                # For bill document, update session vehicle number if present
+                if document_type == DocumentType.BILL and extracted_data.get('vehicle_number'):
+                    vehicle_number = extracted_data['vehicle_number']
+                    self.redis_service.update_session_vehicle_number(session_id, vehicle_number)
+                    
+                    # Also update database session
+                    try:
+                        db_session = OCRSession.objects.get(session_id=session_id)
+                        db_session.vehicle_number = vehicle_number
+                        db_session.save()
+                    except OCRSession.DoesNotExist:
+                        pass  # Session might not exist in database yet
+                
                 return Response({
                     'success': True,
                     'message': f'{document_type} document saved successfully',

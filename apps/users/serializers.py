@@ -18,6 +18,20 @@ class UserSerializer(serializers.ModelSerializer):
         read_only_fields = ['user_id', 'created_at', 'updated_at']
 
 
+class UserProfileSerializer(serializers.ModelSerializer):
+    """
+    Serializer for User profile - excludes role field for security.
+    """
+    
+    class Meta:
+        model = User
+        fields = [
+            'user_id', 'name', 'email', 'phone', 
+            'is_active', 'created_at', 'updated_at'
+        ]
+        read_only_fields = ['user_id', 'created_at', 'updated_at']
+
+
 class UserCreateSerializer(serializers.ModelSerializer):
     """
     Serializer for creating new users.

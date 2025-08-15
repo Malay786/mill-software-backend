@@ -560,16 +560,19 @@ class OCRProcessingViewSet(viewsets.ModelViewSet):
                     'error': f'{document_type} document not found in session'
                 }, status=status.HTTP_404_NOT_FOUND)
             
-            # Update extracted data with validation
-            doc_data['extracted_data'].update(validation_data)
+            # Store validation data separately and mark as validated
+            doc_data['validation_data'] = validation_data
+            doc_data['is_validated'] = True
             
-            # Store updated data
+            # Store updated document data
             success = self.redis_service.store_document_data(
                 session_id=session_id,
                 document_type=document_type,
                 extracted_data=doc_data['extracted_data'],
                 image_path=doc_data.get('image_path'),
-                confidence_score=doc_data.get('confidence_score')
+                confidence_score=doc_data.get('confidence_score'),
+                validation_data=validation_data,
+                is_validated=True
             )
             
             if success:
@@ -579,7 +582,8 @@ class OCRProcessingViewSet(viewsets.ModelViewSet):
                     'data': {
                         'session_id': session_id,
                         'document_type': document_type,
-                        'validated_data': doc_data['extracted_data']
+                        'validation_data': validation_data,
+                        'is_validated': True
                     }
                 }, status=status.HTTP_200_OK)
             else:

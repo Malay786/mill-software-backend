@@ -7,7 +7,7 @@ from django.contrib.auth import get_user_model
 from .models import User
 from .serializers import (
     UserSerializer, UserCreateSerializer, UserUpdateSerializer,
-    PasswordChangeSerializer, UserListSerializer
+    PasswordChangeSerializer, UserListSerializer, UserProfileSerializer
 )
 
 
@@ -48,11 +48,54 @@ class UserViewSet(viewsets.ModelViewSet):
         elif self.action in ['update', 'partial_update', 'destroy']:
             # Only admins can update/delete users, or users can update themselves
             permission_classes = [permissions.IsAuthenticated]
+        elif self.action == 'list':
+            # Only admins can list all users
+            permission_classes = [permissions.IsAuthenticated]
+        elif self.action == 'profile':
+            # Any authenticated user can access their profile
+            permission_classes = [permissions.IsAuthenticated]
         else:
             # List and retrieve require authentication
             permission_classes = [permissions.IsAuthenticated]
         
         return [permission() for permission in permission_classes]
+    
+    def list(self, request, *args, **kwargs):
+        """
+        List users - only admins can see all users.
+        """
+        # Only admins can list all users
+        if not request.user.is_admin:
+            return Response(
+                {"detail": "Only administrators can view all users."},
+                status=status.HTTP_403_FORBIDDEN
+            )
+        
+        return super().list(request, *args, **kwargs)
+    
+    def retrieve(self, request, *args, **kwargs):
+        """
+        Retrieve specific user - only admins can access individual user details.
+        """
+        # Only admins can retrieve individual user details
+        if not request.user.is_admin:
+            return Response(
+                {"detail": "Only administrators can view individual user details."},
+                status=status.HTTP_403_FORBIDDEN
+            )
+        
+        return super().retrieve(request, *args, **kwargs)
+    
+    @action(detail=False, methods=['get'], url_path='profile')
+    def profile(self, request):
+        """
+        Get current user's profile based on JWT token.
+        """
+        serializer = UserProfileSerializer(request.user)
+        return Response({
+            'success': True,
+            'data': serializer.data
+        })
     
     def perform_create(self, serializer):
         """
@@ -70,11 +113,11 @@ class UserViewSet(viewsets.ModelViewSet):
         """
         Save the user instance with update validation.
         """
-        # Users can only update themselves, admins can update anyone
-        if not self.request.user.is_admin and self.get_object().user_id != self.request.user.user_id:
+        # Only admins can update users
+        if not self.request.user.is_admin:
             self.permission_denied(
                 self.request,
-                message="You can only update your own profile."
+                message="Only administrators can update users."
             )
         serializer.save()
     

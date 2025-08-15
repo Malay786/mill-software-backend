@@ -82,7 +82,9 @@ class OCRRedisService:
     def store_document_data(self, session_id: str, document_type: str, 
                            extracted_data: Dict[str, Any], 
                            image_path: str = None,
-                           confidence_score: float = None) -> bool:
+                           confidence_score: float = None,
+                           validation_data: Dict[str, Any] = None,
+                           is_validated: bool = False) -> bool:
         """Store extracted OCR data for a specific document type"""
         try:
             document_data = {
@@ -93,6 +95,11 @@ class OCRRedisService:
                 'processed_at': datetime.now().isoformat(),
                 'status': OCRDataStatus.COMPLETED
             }
+            
+            # Add validation data if provided
+            if validation_data is not None:
+                document_data['validation_data'] = validation_data
+                document_data['is_validated'] = is_validated
             
             # Store document data
             self.cache.set(

@@ -96,11 +96,12 @@ The API will be available at `http://localhost:8000/`
 
 | Method | Endpoint | Description | Permission |
 |--------|----------|-------------|------------|
-| GET | `/api/v1/users/` | List all users | Authenticated |
+| GET | `/api/v1/users/` | List all users | Admin only |
+| GET | `/api/v1/users/profile/` | Get current user profile | Authenticated |
 | POST | `/api/v1/users/` | Create new user | Admin only |
-| GET | `/api/v1/users/{user_id}/` | Get user details | Authenticated |
-| PUT | `/api/v1/users/{user_id}/` | Update user (full) | Admin or self |
-| PATCH | `/api/v1/users/{user_id}/` | Update user (partial) | Admin or self |
+| GET | `/api/v1/users/{user_id}/` | Get user details | Admin only |
+| PUT | `/api/v1/users/{user_id}/` | Update user (full) | Admin only |
+| PATCH | `/api/v1/users/{user_id}/` | Update user (partial) | Admin only |
 | DELETE | `/api/v1/users/{user_id}/` | Delete user (soft delete) | Admin only |
 
 ### User Actions
@@ -155,7 +156,32 @@ curl -X GET http://localhost:8000/api/v1/users/ \
   -H "Authorization: Bearer YOUR_ACCESS_TOKEN"
 ```
 
-### 4. Update User
+### 4. Get Current User Profile
+
+```bash
+curl -X GET http://localhost:8000/api/v1/users/profile/ \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN"
+```
+
+Response:
+```json
+{
+  "success": true,
+  "data": {
+    "user_id": "uuid",
+    "name": "John Doe",
+    "email": "john@example.com",
+    "phone": "+919876543210",
+    "is_active": true,
+    "created_at": "2024-01-15T10:30:00Z",
+    "updated_at": "2024-01-15T10:30:00Z"
+  }
+}
+```
+
+**Note:** Role field is excluded for security reasons.
+
+### 5. Update User
 
 ```bash
 curl -X PATCH http://localhost:8000/api/v1/users/{user_id}/ \
@@ -167,7 +193,7 @@ curl -X PATCH http://localhost:8000/api/v1/users/{user_id}/ \
   }'
 ```
 
-### 5. Change Password
+### 6. Change Password
 
 ```bash
 curl -X POST http://localhost:8000/api/v1/users/{user_id}/change-password/ \
@@ -289,22 +315,3 @@ python manage.py migrate
 ```bash
 python manage.py collectstatic
 ```
-
-## Production Deployment
-
-For production deployment:
-
-1. Set `DEBUG=False` in environment
-2. Configure proper database settings
-3. Set up proper secret key
-4. Configure static file serving
-5. Set up proper CORS settings
-6. Configure logging
-7. Set up proper error handling
-
-## Support
-
-For questions or issues, please refer to the Django and Django REST Framework documentation:
-
-- [Django Documentation](https://docs.djangoproject.com/)
-- [Django REST Framework](https://www.django-rest-framework.org/) 

@@ -239,6 +239,7 @@ gunicorn.conf.py
 
 # Test files
 comprehensive_api_test.py
+comprehensive_ocr_test.py
 run_tests.py
 TEST_README.md
 test_results.json 

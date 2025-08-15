@@ -62,6 +62,8 @@ GET /api/v1/users/
 Authorization: Bearer <access_token>
 ```
 
+**Permission:** Admin only
+
 **Query Parameters:**
 - `role`: Filter by user role (ADMIN, WEIGHT_OPERATOR, DATA_ENTRY, ACCOUNTANT, SUPERVISOR, SUPPLIER)
 - `is_active`: Filter by active status (true/false)
@@ -89,6 +91,32 @@ Authorization: Bearer <access_token>
 }
 ```
 
+#### Get Current User Profile
+```http
+GET /api/v1/users/profile/
+Authorization: Bearer <access_token>
+```
+
+**Permission:** Any authenticated user
+
+**Response:**
+```json
+{
+  "success": true,
+  "data": {
+    "user_id": "uuid",
+    "name": "John Doe",
+    "email": "john@example.com",
+    "phone": "+919876543210",
+    "is_active": true,
+    "created_at": "2024-01-15T10:30:00Z",
+    "updated_at": "2024-01-15T10:30:00Z"
+  }
+}
+```
+
+**Note:** Role field is excluded for security reasons.
+
 #### Create User
 ```http
 POST /api/v1/users/
@@ -110,9 +138,12 @@ GET /api/v1/users/{user_id}/
 Authorization: Bearer <access_token>
 ```
 
+**Permission:** Admin only
+
 #### Update User
 ```http
 PUT /api/v1/users/{user_id}/
+PATCH /api/v1/users/{user_id}/
 Authorization: Bearer <access_token>
 Content-Type: application/json
 
@@ -123,6 +154,8 @@ Content-Type: application/json
   "role": "ACCOUNTANT"
 }
 ```
+
+**Permission:** Admin only
 
 #### Change Password
 ```http
@@ -968,7 +1001,7 @@ Authorization: Bearer <access_token>
 
 ##### Get All Sessions
 ```http
-GET /api/v1/ocr/
+GET /api/v1/ocr/sessions/
 Authorization: Bearer <access_token>
 ```
 
@@ -1005,14 +1038,13 @@ Authorization: Bearer <access_token>
 
 ##### Scan Bill Document
 ```http
-POST /api/v1/ocr/scan/bill
+POST /api/v1/ocr/scan/bill/
 Authorization: Bearer <access_token>
 Content-Type: multipart/form-data
 
-{
-  "session_id": "uuid",
-  "file": <image_file>
-}
+Form Data:
+- session_id: "uuid"
+- image: <file>
 ```
 
 **Response:**
@@ -1037,59 +1069,55 @@ Content-Type: multipart/form-data
 
 ##### Scan 9-Hour Document
 ```http
-POST /api/v1/ocr/scan/nine-hour
+POST /api/v1/ocr/scan/nine-hour/
 Authorization: Bearer <access_token>
 Content-Type: multipart/form-data
 
-{
-  "session_id": "uuid",
-  "file": <image_file>
-}
+Form Data:
+- session_id: "uuid"
+- image: <file>
 ```
 
 ##### Scan Gate Pass Document
 ```http
-POST /api/v1/ocr/scan/gate-pass
+POST /api/v1/ocr/scan/gate-pass/
 Authorization: Bearer <access_token>
 Content-Type: multipart/form-data
 
-{
-  "session_id": "uuid",
-  "file": <image_file>
-}
+Form Data:
+- session_id: "uuid"
+- image: <file>
 ```
 
 ##### Scan Anuyog Patra Document
 ```http
-POST /api/v1/ocr/scan/anuyog-patra
+POST /api/v1/ocr/scan/anuyog-patra/
 Authorization: Bearer <access_token>
 Content-Type: multipart/form-data
 
-{
-  "session_id": "uuid",
-  "file": <image_file>
-}
+Form Data:
+- session_id: "uuid"
+- image: <file>
 ```
 
 #### Document Validation
 
 ##### Validate Bill Data
 ```http
-POST /api/v1/ocr/validate/bill
+POST /api/v1/ocr/validate/bill/
 Authorization: Bearer <access_token>
 Content-Type: application/x-www-form-urlencoded
 
-{
-  "session_id": "uuid",
-  "validation_data[supplier_name]": "ABC Trading Company",
-  "validation_data[receiver_name]": "XYZ Industries",
-  "validation_data[vehicle_number]": "UP32AB1234",
-  "validation_data[product_name]": "Wheat",
-  "validation_data[quantity]": "1000",
-  "validation_data[rate]": "2500",
-  "validation_data[value_of_supply]": "250000",
-  "validation_data[bag_count]": "40"
-}
+Form Data:
+- session_id: "uuid"
+- validation_data[supplier_name]: "ABC Trading Company"
+- validation_data[receiver_name]: "XYZ Industries"
+- validation_data[vehicle_number]: "UP32AB1234"
+- validation_data[product_name]: "Wheat"
+- validation_data[quantity]: "1000"
+- validation_data[rate]: "2500"
+- validation_data[value_of_supply]: "250000"
+- validation_data[bag_count]: "40"
 ```
 
 **Response:**
@@ -1106,74 +1134,70 @@ Content-Type: application/x-www-form-urlencoded
 
 ##### Validate 9-Hour Data
 ```http
-POST /api/v1/ocr/validate/nine-hour
+POST /api/v1/ocr/validate/nine-hour/
 Authorization: Bearer <access_token>
 Content-Type: application/x-www-form-urlencoded
 
-{
-  "session_id": "uuid",
-  "validation_data[supplier_name]": "ABC Trading Company",
-  "validation_data[receiver_name]": "XYZ Industries",
-  "validation_data[rate]": "2500",
-  "validation_data[total_amount]": "250000",
-  "validation_data[weight]": "1000"
-}
+Form Data:
+- session_id: "uuid"
+- validation_data[supplier_name]: "ABC Trading Company"
+- validation_data[receiver_name]: "XYZ Industries"
+- validation_data[rate]: "2500"
+- validation_data[total_amount]: "250000"
+- validation_data[weight]: "1000"
 ```
 
 ##### Validate Gate Pass Data
 ```http
-POST /api/v1/ocr/validate/gate-pass
+POST /api/v1/ocr/validate/gate-pass/
 Authorization: Bearer <access_token>
 Content-Type: application/x-www-form-urlencoded
 
-{
-  "session_id": "uuid",
-  "validation_data[supplier_name]": "ABC Trading Company",
-  "validation_data[receiver_name]": "XYZ Industries",
-  "validation_data[rate]": "2500",
-  "validation_data[total_amount]": "250000",
-  "validation_data[weight]": "1000",
-  "validation_data[product_name]": "Wheat"
-}
+Form Data:
+- session_id: "uuid"
+- validation_data[supplier_name]: "ABC Trading Company"
+- validation_data[receiver_name]: "XYZ Industries"
+- validation_data[rate]: "2500"
+- validation_data[total_amount]: "250000"
+- validation_data[weight]: "1000"
+- validation_data[product_name]: "Wheat"
 ```
 
 ##### Validate Anuyog Patra Data
 ```http
-POST /api/v1/ocr/validate/anuyog-patra
+POST /api/v1/ocr/validate/anuyog-patra/
 Authorization: Bearer <access_token>
 Content-Type: application/x-www-form-urlencoded
 
-{
-  "session_id": "uuid",
-  "validation_data[supplier_name]": "ABC Trading Company",
-  "validation_data[receiver_name]": "XYZ Industries",
-  "validation_data[rate]": "2500",
-  "validation_data[total_amount]": "250000",
-  "validation_data[weight]": "1000",
-  "validation_data[product_name]": "Wheat"
-}
+Form Data:
+- session_id: "uuid"
+- validation_data[supplier_name]: "ABC Trading Company"
+- validation_data[receiver_name]: "XYZ Industries"
+- validation_data[rate]: "2500"
+- validation_data[total_amount]: "250000"
+- validation_data[weight]: "1000"
+- validation_data[product_name]: "Wheat"
 ```
 
 #### Document Saving
 
 ##### Save Bill Data
 ```http
-POST /api/v1/ocr/save/bill
+POST /api/v1/ocr/save/bill/
 Authorization: Bearer <access_token>
 Content-Type: application/x-www-form-urlencoded
 
-{
-  "session_id": "uuid",
-  "extracted_data[supplier_name]": "ABC Trading Company",
-  "extracted_data[receiver_name]": "XYZ Industries",
-  "extracted_data[vehicle_number]": "UP32AB1234",
-  "extracted_data[product_name]": "Wheat",
-  "extracted_data[quantity]": "1000",
-  "extracted_data[rate]": "2500",
-  "extracted_data[value_of_supply]": "250000",
-  "extracted_data[bag_count]": "40",
-  "confidence_score": 95.5
-}
+Form Data:
+- session_id: "uuid"
+- extracted_data[supplier_name]: "ABC Trading Company"
+- extracted_data[receiver_name]: "XYZ Industries"
+- extracted_data[vehicle_number]: "UP32AB1234"
+- extracted_data[product_name]: "Wheat"
+- extracted_data[quantity]: "1000"
+- extracted_data[rate]: "2500"
+- extracted_data[value_of_supply]: "250000"
+- extracted_data[bag_count]: "40"
+- confidence_score: "95.5"
 ```
 
 **Response:**
@@ -1191,68 +1215,64 @@ Content-Type: application/x-www-form-urlencoded
 
 ##### Save 9-Hour Data
 ```http
-POST /api/v1/ocr/save/nine-hour
+POST /api/v1/ocr/save/nine-hour/
 Authorization: Bearer <access_token>
 Content-Type: application/x-www-form-urlencoded
 
-{
-  "session_id": "uuid",
-  "extracted_data[supplier_name]": "ABC Trading Company",
-  "extracted_data[receiver_name]": "XYZ Industries",
-  "extracted_data[rate]": "2500",
-  "extracted_data[total_amount]": "250000",
-  "extracted_data[weight]": "1000",
-  "confidence_score": 92.0
-}
+Form Data:
+- session_id: "uuid"
+- extracted_data[supplier_name]: "ABC Trading Company"
+- extracted_data[receiver_name]: "XYZ Industries"
+- extracted_data[rate]: "2500"
+- extracted_data[total_amount]: "250000"
+- extracted_data[weight]: "1000"
+- confidence_score: "92.0"
 ```
 
 ##### Save Gate Pass Data
 ```http
-POST /api/v1/ocr/save/gate-pass
+POST /api/v1/ocr/save/gate-pass/
 Authorization: Bearer <access_token>
 Content-Type: application/x-www-form-urlencoded
 
-{
-  "session_id": "uuid",
-  "extracted_data[supplier_name]": "ABC Trading Company",
-  "extracted_data[receiver_name]": "XYZ Industries",
-  "extracted_data[rate]": "2500",
-  "extracted_data[total_amount]": "250000",
-  "extracted_data[weight]": "1000",
-  "extracted_data[product_name]": "Wheat",
-  "confidence_score": 88.5
-}
+Form Data:
+- session_id: "uuid"
+- extracted_data[supplier_name]: "ABC Trading Company"
+- extracted_data[receiver_name]: "XYZ Industries"
+- extracted_data[rate]: "2500"
+- extracted_data[total_amount]: "250000"
+- extracted_data[weight]: "1000"
+- extracted_data[product_name]: "Wheat"
+- confidence_score: "88.5"
 ```
 
 ##### Save Anuyog Patra Data
 ```http
-POST /api/v1/ocr/save/anuyog-patra
+POST /api/v1/ocr/save/anuyog-patra/
 Authorization: Bearer <access_token>
 Content-Type: application/x-www-form-urlencoded
 
-{
-  "session_id": "uuid",
-  "extracted_data[supplier_name]": "ABC Trading Company",
-  "extracted_data[receiver_name]": "XYZ Industries",
-  "extracted_data[rate]": "2500",
-  "extracted_data[total_amount]": "250000",
-  "extracted_data[weight]": "1000",
-  "extracted_data[product_name]": "Wheat",
-  "confidence_score": 90.0
-}
+Form Data:
+- session_id: "uuid"
+- extracted_data[supplier_name]: "ABC Trading Company"
+- extracted_data[receiver_name]: "XYZ Industries"
+- extracted_data[rate]: "2500"
+- extracted_data[total_amount]: "250000"
+- extracted_data[weight]: "1000"
+- extracted_data[product_name]: "Wheat"
+- confidence_score: "90.0"
 ```
 
 #### Document Processing
 
 ##### Compare Documents
 ```http
-POST /api/v1/ocr/compare-documents
+POST /api/v1/ocr/compare-documents/
 Authorization: Bearer <access_token>
 Content-Type: application/x-www-form-urlencoded
 
-{
-  "session_id": "uuid"
-}
+Form Data:
+- session_id: "uuid"
 ```
 
 **Response:**
@@ -1301,16 +1321,15 @@ Content-Type: application/x-www-form-urlencoded
 
 ##### Finalize Weight Bridge Entry
 ```http
-POST /api/v1/ocr/finalize-entry
+POST /api/v1/ocr/finalize-entry/
 Authorization: Bearer <access_token>
 Content-Type: application/x-www-form-urlencoded
 
-{
-  "session_id": "uuid",
-  "gross_weight": 25000.0,
-  "tare_weight": 8000.0,
-  "supplier_id": "uuid"  // Optional - will auto-detect from supplier_name
-}
+Form Data:
+- session_id: "uuid"
+- gross_weight: "25000.0"
+- tare_weight: "8000.0"
+- supplier_id: "uuid"  // Optional - will auto-detect from supplier_name
 ```
 
 **Response:**
@@ -1387,85 +1406,3 @@ Content-Type: application/x-www-form-urlencoded
 4. **Save Data** → Store validated data in session
 5. **Compare Documents** → Cross-validate all documents
 6. **Finalize Entry** → Create weight bridge entry
-  }
-}
-```
-
-## Error Responses
-
-### Standard Error Format
-```json
-{
-  "detail": "Error message",
-  "code": "ERROR_CODE"
-}
-```
-
-### Common HTTP Status Codes
-
-- `200 OK`: Request successful
-- `201 Created`: Resource created successfully
-- `400 Bad Request`: Invalid request data
-- `401 Unauthorized`: Authentication required
-- `403 Forbidden`: Permission denied
-- `404 Not Found`: Resource not found
-- `500 Internal Server Error`: Server error
-
-### Validation Errors
-```json
-{
-  "field_name": [
-    "This field is required.",
-    "This field must be unique."
-  ]
-}
-```
-
-## Pagination
-
-All list endpoints support pagination with the following response format:
-
-```json
-{
-  "count": 100,
-  "next": "http://localhost:8000/api/v1/resource/?page=2",
-  "previous": null,
-  "results": [...]
-}
-```
-
-**Query Parameters:**
-- `page`: Page number (default: 1)
-- `page_size`: Items per page (default: 20, max: 100)
-
-## Filtering and Searching
-
-Most endpoints support filtering and searching:
-
-**Filtering:**
-- Use query parameters to filter by specific fields
-- Example: `?status=OPEN&supplier=uuid`
-
-**Searching:**
-- Use `search` parameter for text search
-- Example: `?search=wheat`
-
-**Ordering:**
-- Use `ordering` parameter to sort results
-- Example: `?ordering=-created_at,name`
-
-## Rate Limiting
-
-API requests are rate-limited to prevent abuse:
-- 1000 requests per hour per user
-- 100 requests per minute per IP
-
-## Versioning
-
-The API uses URL versioning:
-- Current version: `v1`
-- Base URL: `/api/v1/`
-
-## Support
-
-For API support and questions, contact the development team or refer to the project documentation.

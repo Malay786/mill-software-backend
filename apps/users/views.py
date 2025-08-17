@@ -97,6 +97,27 @@ class UserViewSet(viewsets.ModelViewSet):
             'data': serializer.data
         })
     
+    def create(self, request, *args, **kwargs):
+        """
+        Create a new user with custom response format.
+        """
+        # Only admins can create users
+        if not request.user.is_admin:
+            return Response(
+                {"detail": "Only administrators can create users."},
+                status=status.HTTP_403_FORBIDDEN
+            )
+        
+        serializer = self.get_serializer(data=request.data)
+        if serializer.is_valid():
+            user = serializer.save()
+            return Response({
+                "success": True,
+                "message": "User created successfully",
+                "data": UserSerializer(user).data
+            }, status=status.HTTP_201_CREATED)
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+    
     def perform_create(self, serializer):
         """
         Save the user instance with additional business logic.

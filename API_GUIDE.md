@@ -132,6 +132,28 @@ Content-Type: application/json
 }
 ```
 
+**Permission:** Admin only
+
+**Response:**
+```json
+{
+    "success": true,
+    "message": "User created successfully",
+    "data": {
+        "user_id": "123e4567-e89b-12d3-a456-426614174000",
+        "name": "Jane Smith",
+        "email": "jane@example.com",
+        "phone": "+919876543211",
+        "role": "DATA_ENTRY",
+        "is_active": true,
+        "created_at": "2025-08-05T16:30:00+05:30",
+        "updated_at": "2025-08-05T16:30:00+05:30"
+    }
+}
+```
+
+**Status:** 201 Created
+
 #### Get User Details
 ```http
 GET /api/v1/users/{user_id}/

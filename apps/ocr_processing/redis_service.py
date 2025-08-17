@@ -61,6 +61,10 @@ class OCRRedisService:
     def create_ocr_session(self, vehicle_number: str, uploaded_by: User) -> str:
         """Create a new OCR processing session"""
         session_id = str(uuid.uuid4())
+        print(f"DEBUG: create_ocr_session - Generated session_id: {session_id}")
+        print(f"DEBUG: create_ocr_session - vehicle_number: {vehicle_number}")
+        print(f"DEBUG: create_ocr_session - uploaded_by: {uploaded_by.user_id}")
+        
         session_data = {
             'session_id': session_id,
             'vehicle_number': vehicle_number,
@@ -72,11 +76,16 @@ class OCRRedisService:
             'weight_bridge_ready': False
         }
         
+        session_key = self._get_session_key(session_id)
+        print(f"DEBUG: create_ocr_session - Storing session with key: {session_key}")
+        
         self.cache.set(
-            self._get_session_key(session_id),
+            session_key,
             json.dumps(session_data),
             self.timeout
         )
+        
+        print(f"DEBUG: create_ocr_session - Session stored successfully")
         return session_id
     
     def store_document_data(self, session_id: str, document_type: str, 
@@ -127,30 +136,66 @@ class OCRRedisService:
     def get_session_data(self, session_id: str) -> Optional[Dict[str, Any]]:
         """Get complete session data"""
         try:
-            session_data = self.cache.get(self._get_session_key(session_id))
+            print(f"DEBUG: get_session_data called with session_id: {session_id}")
+            
+            session_key = self._get_session_key(session_id)
+            print(f"DEBUG: Looking for session with key: {session_key}")
+            
+            session_data = self.cache.get(session_key)
             if not session_data:
+                print(f"DEBUG: No session data found for key: {session_key}")
                 return None
             
+            print(f"DEBUG: Session data found, parsing JSON...")
             session = json.loads(session_data)
+            print(f"DEBUG: Session data: {session}")
             
-            # Get all document data for this session
+            # Determine required documents based on vehicle type
+            vehicle_number = session.get('vehicle_number', '')
+            is_up_vehicle = session.get('is_up_vehicle', False)
+            
+            # If is_up_vehicle is not set, determine it from vehicle number
+            if not is_up_vehicle and vehicle_number:
+                is_up_vehicle = vehicle_number.upper().startswith('UP') or 'UP' in vehicle_number.upper()
+            
+            # Get required documents based on vehicle type
+            if is_up_vehicle:
+                required_documents = [DocumentType.BILL, DocumentType.NINE_HOUR, DocumentType.GATE_PASS]
+                print(f"DEBUG: UP vehicle - looking for required documents: {required_documents}")
+            else:
+                required_documents = [DocumentType.BILL, DocumentType.ANUYOG_PATRA]
+                print(f"DEBUG: Non-UP vehicle - looking for required documents: {required_documents}")
+            
+            # Get document data for required documents only
             documents = {}
-            for doc_type in [DocumentType.BILL, DocumentType.NINE_HOUR, 
-                           DocumentType.GATE_PASS, DocumentType.ANUYOG_PATRA]:
-                doc_data = self.cache.get(self._get_document_key(session_id, doc_type))
+            for doc_type in required_documents:
+                doc_key = self._get_document_key(session_id, doc_type)
+                print(f"DEBUG: Looking for document {doc_type} with key: {doc_key}")
+                
+                doc_data = self.cache.get(doc_key)
                 if doc_data:
+                    print(f"DEBUG: Found document data for {doc_type}")
                     documents[doc_type] = json.loads(doc_data)
+                else:
+                    print(f"DEBUG: No document data found for {doc_type}")
             
+            print(f"DEBUG: Found documents: {list(documents.keys())}")
             session['documents_data'] = documents
             
             # Get validation results if available
-            validation_data = self.cache.get(self._get_validation_key(session_id))
+            validation_key = self._get_validation_key(session_id)
+            validation_data = self.cache.get(validation_key)
             if validation_data:
+                print(f"DEBUG: Found validation data")
                 session['validation_results'] = json.loads(validation_data)
+            else:
+                print(f"DEBUG: No validation data found")
             
+            print(f"DEBUG: Final session data keys: {list(session.keys())}")
             return session
+            
         except Exception as e:
-            print(f"Error getting session data: {e}")
+            print(f"DEBUG: Error in get_session_data: {e}")
             return None
     
     def get_document_data(self, session_id: str, document_type: str) -> Optional[Dict[str, Any]]:
@@ -282,8 +327,20 @@ class OCRRedisService:
                 session_data['vehicle_number'] = vehicle_number
                 session_data['updated_at'] = datetime.now().isoformat()
                 
+                # Determine if UP vehicle and set required documents
+                from .validation_service import OCRValidationService
+                validation_service = OCRValidationService()
+                is_up_vehicle = validation_service._is_up_vehicle(vehicle_number)
+                required_documents = validation_service._get_required_documents(is_up_vehicle)
+                
+                # Add vehicle type information to session
+                session_data['is_up_vehicle'] = is_up_vehicle
+                session_data['required_documents'] = required_documents
+                
                 # Save updated session data
                 self.cache.set(session_key, json.dumps(session_data), self.timeout)
+                
+                print(f"🔍 Backend - Updated session with vehicle info: {vehicle_number}, is_up_vehicle: {is_up_vehicle}")
                 
                 return True
             else:

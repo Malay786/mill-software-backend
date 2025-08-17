@@ -273,8 +273,14 @@ class OCRProcessingViewSet(viewsets.ModelViewSet):
         """
         Compare all scanned documents (Page 5)
         """
+        print(f"DEBUG: compare_documents - Request data: {request.data}")
+        print(f"DEBUG: compare_documents - Request user: {request.user}")
+        
         session_id = request.data.get('session_id')
+        print(f"DEBUG: compare_documents - Extracted session_id: {session_id}")
+        
         if not session_id:
+            print(f"DEBUG: compare_documents - No session_id provided")
             return Response({
                 'success': False,
                 'error': 'Session ID is required'
@@ -283,12 +289,41 @@ class OCRProcessingViewSet(viewsets.ModelViewSet):
         print(f"DEBUG: compare_documents called with session_id: {session_id}")
         
         try:
+            # Check if session exists in Redis first
+            session_data = self.redis_service.get_session_data(session_id)
+            print(f"DEBUG: compare_documents - Session data from Redis: {session_data is not None}")
+            
+            if not session_data:
+                print(f"DEBUG: compare_documents - Session not found in Redis")
+                return Response({
+                    'success': False,
+                    'error': 'Session not found'
+                }, status=status.HTTP_404_NOT_FOUND)
+            
+            print(f"DEBUG: compare_documents - Session found, proceeding to validation")
+            print(f"DEBUG: compare_documents - Session keys: {list(session_data.keys())}")
+            print(f"DEBUG: compare_documents - Documents data keys: {list(session_data.get('documents_data', {}).keys())}")
+            
             # Validate session
-            print(f"DEBUG: Calling validation_service.validate_session")
-            validation_result = self.validation_service.validate_session(session_id, request.user)
-            print(f"DEBUG: validation_result: {validation_result}")
+            print(f"DEBUG: compare_documents - About to call validation_service.validate_session")
+            print(f"DEBUG: compare_documents - validation_service object: {self.validation_service}")
+            print(f"DEBUG: compare_documents - session_id: {session_id}")
+            print(f"DEBUG: compare_documents - request.user: {request.user}")
+            
+            try:
+                validation_result = self.validation_service.validate_session(session_id, request.user)
+                print(f"DEBUG: compare_documents - validation_result received: {validation_result}")
+            except Exception as validation_error:
+                print(f"DEBUG: compare_documents - Exception in validation_service.validate_session: {validation_error}")
+                import traceback
+                print(f"DEBUG: compare_documents - Validation traceback: {traceback.format_exc()}")
+                return Response({
+                    'success': False,
+                    'error': f'Validation service error: {str(validation_error)}'
+                }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
             
             if validation_result['success']:
+                print(f"DEBUG: compare_documents - Validation successful")
                 # Update database session status
                 try:
                     db_session = OCRSession.objects.get(session_id=session_id)
@@ -305,12 +340,16 @@ class OCRProcessingViewSet(viewsets.ModelViewSet):
                     'data': validation_result['validation_results']
                 }, status=status.HTTP_200_OK)
             else:
+                print(f"DEBUG: compare_documents - Validation failed: {validation_result['error']}")
                 return Response({
                     'success': False,
                     'error': validation_result['error']
                 }, status=status.HTTP_400_BAD_REQUEST)
                 
         except Exception as e:
+            print(f"DEBUG: compare_documents - Exception: {e}")
+            import traceback
+            print(f"DEBUG: compare_documents - Traceback: {traceback.format_exc()}")
             return Response({
                 'success': False,
                 'error': f'Document comparison failed: {str(e)}'
@@ -545,11 +584,14 @@ class OCRProcessingViewSet(viewsets.ModelViewSet):
             for key, value in request.data.items():
                 if key.startswith('validation_data[') and key.endswith(']'):
                     # Extract field name from bracket notation
-                    field_name = key[17:-1]  # Remove 'validation_data[' and ']'
+                    # Remove 'validation_data[' and ']' - proper way
+                    field_name = key.replace('validation_data[', '').replace(']', '')
                     validation_data[field_name] = value
                 elif key == 'validation_data' and isinstance(value, dict):
                     # Handle case where validation_data is already a dict
                     validation_data = value
+            
+            print(f"🔍 Backend - Parsed validation data: {validation_data}")
             
             # Get document data from Redis
             doc_data = self.redis_service.get_document_data(session_id, document_type)
@@ -616,11 +658,14 @@ class OCRProcessingViewSet(viewsets.ModelViewSet):
             for key, value in request.data.items():
                 if key.startswith('extracted_data[') and key.endswith(']'):
                     # Extract field name from bracket notation
-                    field_name = key[15:-1]  # Remove 'extracted_data[' and ']'
+                    # Remove 'extracted_data[' and ']' - proper way
+                    field_name = key.replace('extracted_data[', '').replace(']', '')
                     extracted_data[field_name] = value
                 elif key == 'extracted_data' and isinstance(value, dict):
                     # Handle case where extracted_data is already a dict
                     extracted_data = value
+            
+            print(f"🔍 Backend - Parsed extracted data: {extracted_data}")
             
             # Store document data in Redis
             success = self.redis_service.store_document_data(

@@ -1,6 +1,7 @@
 from rest_framework import serializers
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
+from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
 from .models import User
 
 
@@ -156,3 +157,28 @@ class UserListSerializer(serializers.ModelSerializer):
     class Meta:
         model = User
         fields = ['user_id', 'name', 'email', 'role', 'is_active', 'created_at'] 
+
+
+class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
+    """
+    Custom token serializer that includes user role in the response.
+    """
+    
+    def validate(self, attrs):
+        """
+        Validate credentials and return tokens with additional user info.
+        """
+        # Call the parent validate method to get the default token response
+        data = super().validate(attrs)
+        
+        # Add user information to the response
+        user = self.user
+        data.update({
+            'user_id': str(user.user_id),
+            'name': user.name,
+            'email': user.email,
+            'role': user.role,
+            'is_active': user.is_active,
+        })
+        
+        return data 

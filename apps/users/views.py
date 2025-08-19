@@ -4,10 +4,12 @@ from rest_framework.response import Response
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework.filters import SearchFilter, OrderingFilter
 from django.contrib.auth import get_user_model
+from rest_framework_simplejwt.views import TokenObtainPairView
 from .models import User
 from .serializers import (
     UserSerializer, UserCreateSerializer, UserUpdateSerializer,
-    PasswordChangeSerializer, UserListSerializer, UserProfileSerializer
+    PasswordChangeSerializer, UserListSerializer, UserProfileSerializer,
+    CustomTokenObtainPairSerializer
 )
 
 
@@ -238,4 +240,11 @@ class UserViewSet(viewsets.ModelViewSet):
         return Response(
             {"detail": "User deactivated successfully."},
             status=status.HTTP_200_OK
-        ) 
+        )
+
+
+class CustomTokenObtainPairView(TokenObtainPairView):
+    """
+    Custom login view that includes user role in the response.
+    """
+    serializer_class = CustomTokenObtainPairSerializer 

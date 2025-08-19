@@ -59,7 +59,9 @@ class PurchaseOrder(models.Model):
     
     delivery_date = models.DateField(
         db_index=True,
-        help_text="Expected delivery date"
+        null=True,
+        blank=True,
+        help_text="Expected delivery date (optional)"
     )
     
     # Status and totals
@@ -110,6 +112,36 @@ class PurchaseOrder(models.Model):
     
     def __str__(self):
         return f"PO {self.po_no} - {self.supplier.name}"
+    
+    @classmethod
+    def generate_po_number(cls):
+        """
+        Generate a unique PO number starting with 'PO' followed by year and sequential number.
+        Format: PO-YYYY-XXXX (e.g., PO-2025-0001)
+        """
+        from django.utils import timezone
+        
+        current_year = timezone.now().year
+        
+        # Find the last PO number for current year
+        last_po = cls.objects.filter(
+            po_no__startswith=f'PO-{current_year}-'
+        ).order_by('-po_no').first()
+        
+        if last_po:
+            # Extract the number part and increment
+            try:
+                last_number = int(last_po.po_no.split('-')[-1])
+                next_number = last_number + 1
+            except (ValueError, IndexError):
+                next_number = 1
+        else:
+            next_number = 1
+        
+        # Format with leading zeros (4 digits)
+        po_number = f'PO-{current_year}-{next_number:04d}'
+        
+        return po_number
 
 
 class OrderItem(models.Model):

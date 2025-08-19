@@ -22,4 +22,5 @@ urlpatterns = [
 # DELETE /api/v1/suppliers/{supplier_id}/       - Delete supplier
 # GET    /api/v1/suppliers/dropdown/            - Get suppliers for dropdown
 # GET    /api/v1/suppliers/search/              - Search suppliers (?q=search_term)
+# GET    /api/v1/suppliers/gst-name/            - Get supplier name by GST number (?gst_no=GST_NUMBER)
 # GET    /api/v1/suppliers/{supplier_id}/purchase-orders/ - Get supplier's purchase orders (future) 

@@ -15,7 +15,7 @@ urlpatterns = [
 
 # Available endpoints:
 # GET    /api/v1/purchase-orders/                           - List all POs (with pagination, search, filters)
-# POST   /api/v1/purchase-orders/                           - Create new PO with items
+# POST   /api/v1/purchase-orders/                           - Create new PO with items (PO number auto-generated)
 # GET    /api/v1/purchase-orders/{po_id}/                   - Retrieve specific PO with items
 # PUT    /api/v1/purchase-orders/{po_id}/                   - Update PO (full)
 # PATCH  /api/v1/purchase-orders/{po_id}/                   - Update PO (partial)

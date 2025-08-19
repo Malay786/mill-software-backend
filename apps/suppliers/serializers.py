@@ -149,3 +149,14 @@ class SupplierUpdateSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError("Supplier with this license number already exists.")
         
         return license_value
+
+
+class SupplierNameByGSTSerializer(serializers.ModelSerializer):
+    """
+    Serializer for fetching supplier name by GST number.
+    Returns minimal supplier information.
+    """
+    
+    class Meta:
+        model = Supplier
+        fields = ['supplier_id', 'name', 'gst_no']

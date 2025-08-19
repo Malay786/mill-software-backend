@@ -10,7 +10,8 @@ from .serializers import (
     SupplierSerializer,
     SupplierDropdownSerializer,
     SupplierCreateSerializer,
-    SupplierUpdateSerializer
+    SupplierUpdateSerializer,
+    SupplierNameByGSTSerializer
 )
 
 
@@ -47,6 +48,8 @@ class SupplierViewSet(viewsets.ModelViewSet):
             return SupplierUpdateSerializer
         elif self.action == 'dropdown':
             return SupplierDropdownSerializer
+        elif self.action == 'get_supplier_name_by_gst':
+            return SupplierNameByGSTSerializer
         return SupplierSerializer
     
     def create(self, request, *args, **kwargs):
@@ -175,6 +178,30 @@ class SupplierViewSet(viewsets.ModelViewSet):
                 'purchase_orders': []  # Placeholder
             }
         })
+    
+    @action(detail=False, methods=['get'], url_path='gst-name')
+    def get_supplier_name_by_gst(self, request):
+        """Get supplier name by GST number."""
+        gst_no = request.query_params.get('gst_no')
+        
+        if not gst_no:
+            return Response({
+                'success': False,
+                'message': 'GST number parameter "gst_no" is required'
+            }, status=status.HTTP_400_BAD_REQUEST)
+        
+        try:
+            supplier = Supplier.objects.get(gst_no=gst_no)
+            serializer = SupplierNameByGSTSerializer(supplier)
+            return Response({
+                'success': True,
+                'data': serializer.data
+            })
+        except Supplier.DoesNotExist:
+            return Response({
+                'success': False,
+                'message': f'Supplier with GST number "{gst_no}" not found'
+            }, status=status.HTTP_404_NOT_FOUND)
     
     def handle_exception(self, exc):
         """Custom exception handling."""

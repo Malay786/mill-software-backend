@@ -2,7 +2,11 @@ from rest_framework import serializers
 from .models import (
     WeightBridgeEntry,
     DeductionConfig,
-    WeightBridgeDeduction
+    WeightBridgeDeduction,
+    ProteinDeduction,
+    MoistureDeduction,
+    BardanaDeduction,
+    ExtraDeduction
 )
 from apps.suppliers.serializers import SupplierSerializer
 
@@ -21,17 +25,24 @@ class WeightBridgeEntrySerializer(serializers.ModelSerializer):
             'gross_weight',
             'tare_weight',
             'net_weight',
+            'bill_weight',
             'supplier',
             'supplier_id',
             'entry_time',
             'total_amt',
             'bag_quantity',
             'rate',
+            'po_no',
+            'bill_no',
+            'bill_amount',
             'truckout',
             'created_at',
             'updated_at'
         ]
-        read_only_fields = ['weight_entry_id', 'net_weight', 'created_at', 'updated_at']
+        read_only_fields = [
+            'weight_entry_id', 'net_weight', 'tare_weight', 'truckout', 
+            'created_at', 'updated_at'
+        ]
 
 
 class DeductionConfigSerializer(serializers.ModelSerializer):
@@ -65,32 +76,22 @@ class WeightBridgeDeductionSerializer(serializers.ModelSerializer):
             'deduction_id',
             'weight_entry',
             'weight_entry_id',
-            'protein_content',
-            'moisture_content',
-            'moisture_deduction_percentage',
-            'moisture_deduction_amount',
-            'hecto_litre_weight',
-            'jute_bags_count',
-            'plastic_bags_count',
-            'total_bags',
-            'bardana_deduction_amount',
-            'broker',
             'op_inop',
-            'up_oup',
+            'hecto_litre_weight',
             'dalali_amount',
+            'variation',
+            'variation_deduction_amount',
             'labour_amount',
             'tds_amount',
             'cd1_percentage_amount',
             'total_deduction_amount',
             'final_amount',
-            'moisture_remark',
-            'bardana_remark',
             'created_at',
             'updated_at'
         ]
         read_only_fields = [
-            'deduction_id', 'total_bags', 'total_deduction_amount', 
-            'final_amount', 'created_at', 'updated_at'
+            'deduction_id', 'dalali_amount', 'labour_amount',
+            'total_deduction_amount', 'final_amount', 'created_at', 'updated_at'
         ]
 
 
@@ -103,23 +104,18 @@ class DeductionCreateSerializer(serializers.ModelSerializer):
         model = WeightBridgeDeduction
         fields = [
             'weight_entry_id',
-            'protein_content',
-            'moisture_content',
-            'moisture_deduction_percentage',
-            'hecto_litre_weight',
-            'jute_bags_count',
-            'plastic_bags_count',
-            'broker',
             'op_inop',
-            'up_oup',
-            'moisture_remark',
-            'bardana_remark'
+            'hecto_litre_weight',
+            'variation',
+            'variation_deduction_amount',
+            'tds_amount',
+            'cd1_percentage_amount'
         ]
     
     def create(self, validated_data):
         """Create deduction and calculate all amounts."""
         deduction = WeightBridgeDeduction.objects.create(**validated_data)
-        deduction.calculate_deductions()
+        deduction.calculate_total_deduction()
         deduction.save()
         return deduction
 
@@ -136,12 +132,12 @@ class DeductionSummarySerializer(serializers.ModelSerializer):
             'weight_entry',
             'total_deduction_amount',
             'final_amount',
-            'broker',
             'op_inop',
-            'up_oup',
-            'moisture_content',
-            'protein_content',
-            'total_bags',
+            'hecto_litre_weight',
+            'dalali_amount',
+            'labour_amount',
+            'tds_amount',
+            'cd1_percentage_amount',
             'created_at'
         ]
     
@@ -172,6 +168,54 @@ class VehicleDetailsSerializer(serializers.Serializer):
     vehicle_no = serializers.CharField()
     total_entries = serializers.IntegerField()
     entries = serializers.ListField()
+
+
+class ProteinDeductionSerializer(serializers.ModelSerializer):
+    """Serializer for ProteinDeduction model."""
+    
+    class Meta:
+        model = ProteinDeduction
+        fields = [
+            'id', 'deduction', 'stack_name', 'protein_percentage', 
+            'remark', 'deduction_amount', 'created_at', 'updated_at'
+        ]
+        read_only_fields = ['id', 'created_at', 'updated_at']
+
+
+class MoistureDeductionSerializer(serializers.ModelSerializer):
+    """Serializer for MoistureDeduction model."""
+    
+    class Meta:
+        model = MoistureDeduction
+        fields = [
+            'id', 'deduction', 'stack_name', 'moisture_percentage', 
+            'remark', 'deduction_amount', 'created_at', 'updated_at'
+        ]
+        read_only_fields = ['id', 'created_at', 'updated_at']
+
+
+class BardanaDeductionSerializer(serializers.ModelSerializer):
+    """Serializer for BardanaDeduction model."""
+    
+    class Meta:
+        model = BardanaDeduction
+        fields = [
+            'id', 'deduction', 'number_of_bags', 'bag_type', 'quality',
+            'remark', 'deduction_amount', 'created_at', 'updated_at'
+        ]
+        read_only_fields = ['id', 'created_at', 'updated_at']
+
+
+class ExtraDeductionSerializer(serializers.ModelSerializer):
+    """Serializer for ExtraDeduction model."""
+    
+    class Meta:
+        model = ExtraDeduction
+        fields = [
+            'id', 'deduction', 'remark', 'deduction_amount', 
+            'created_at', 'updated_at'
+        ]
+        read_only_fields = ['id', 'created_at', 'updated_at']
 
 
 class TodaySummarySerializer(serializers.Serializer):

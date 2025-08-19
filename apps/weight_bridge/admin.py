@@ -8,9 +8,9 @@ from .models import (
 
 @admin.register(WeightBridgeEntry)
 class WeightBridgeEntryAdmin(admin.ModelAdmin):
-    list_display = ['vehicle_no', 'supplier', 'gross_weight', 'tare_weight', 'net_weight', 'entry_time']
+    list_display = ['vehicle_no', 'supplier', 'gross_weight', 'tare_weight', 'net_weight', 'bill_weight', 'entry_time']
     list_filter = ['entry_time', 'supplier', 'created_at']
-    search_fields = ['vehicle_no', 'supplier__name']
+    search_fields = ['vehicle_no', 'supplier__name', 'po_no', 'bill_no']
     readonly_fields = ['weight_entry_id', 'net_weight', 'created_at', 'updated_at']
     date_hierarchy = 'entry_time'
     
@@ -19,10 +19,16 @@ class WeightBridgeEntryAdmin(admin.ModelAdmin):
             'fields': ('weight_entry_id', 'vehicle_no', 'supplier', 'entry_time')
         }),
         ('Weight Measurements', {
-            'fields': ('gross_weight', 'tare_weight', 'net_weight')
+            'fields': ('gross_weight', 'tare_weight', 'net_weight', 'bill_weight')
         }),
         ('Additional Details', {
             'fields': ('bag_quantity', 'rate', 'total_amt')
+        }),
+        ('Purchase Order & Billing', {
+            'fields': ('po_no', 'bill_no', 'bill_amount')
+        }),
+        ('Status', {
+            'fields': ('truckout',)
         }),
         ('Timestamps', {
             'fields': ('created_at', 'updated_at'),
@@ -59,15 +65,12 @@ class DeductionConfigAdmin(admin.ModelAdmin):
 @admin.register(WeightBridgeDeduction)
 class WeightBridgeDeductionAdmin(admin.ModelAdmin):
     list_display = [
-        'weight_entry', 'broker', 'op_inop', 'up_oup', 'protein_content', 'moisture_content', 
-        'total_deduction_amount', 'final_amount', 'created_at'
+        'weight_entry', 'op_inop', 'total_deduction_amount', 'final_amount', 'created_at'
     ]
-    list_filter = ['created_at', 'weight_entry__supplier', 'broker', 'op_inop', 'up_oup']
+    list_filter = ['created_at', 'weight_entry__supplier', 'op_inop']
     search_fields = ['weight_entry__vehicle_no', 'weight_entry__supplier__name']
     readonly_fields = [
-        'deduction_id', 'moisture_deduction_percentage', 'moisture_deduction_amount',
-        'total_bags', 'bardana_deduction_amount', 'dalali_amount', 'labour_amount',
-        'tds_amount', 'cd1_percentage_amount', 'total_deduction_amount', 'final_amount',
+        'deduction_id', 'dalali_amount', 'labour_amount', 'total_deduction_amount', 'final_amount',
         'created_at', 'updated_at'
     ]
     date_hierarchy = 'created_at'
@@ -76,28 +79,22 @@ class WeightBridgeDeductionAdmin(admin.ModelAdmin):
         ('Basic Information', {
             'fields': ('deduction_id', 'weight_entry')
         }),
-        ('Quality Parameters', {
-            'fields': ('protein_content', 'moisture_content', 'hecto_litre_weight')
+        ('Status', {
+            'fields': ('op_inop',)
         }),
-        ('Bardana Details', {
-            'fields': ('jute_bags_count', 'plastic_bags_count')
+        ('Measurement', {
+            'fields': ('hecto_litre_weight',)
         }),
-        ('Broker and Status', {
-            'fields': ('broker', 'op_inop', 'up_oup')
-        }),
-        ('Calculated Deductions', {
+        ('Commercial Charges', {
             'fields': (
-                'moisture_deduction_percentage', 'moisture_deduction_amount',
-                'bardana_deduction_amount', 'dalali_amount', 'labour_amount',
-                'tds_amount', 'cd1_percentage_amount'
+                'dalali_amount', 'labour_amount', 'tds_amount', 'cd1_percentage_amount'
             ),
-            'classes': ('collapse',)
+        }),
+        ('Variation', {
+            'fields': ('variation', 'variation_deduction_amount')
         }),
         ('Summary', {
-            'fields': ('total_bags', 'total_deduction_amount', 'final_amount')
-        }),
-        ('Remarks', {
-            'fields': ('moisture_remark', 'bardana_remark')
+            'fields': ('total_deduction_amount', 'final_amount')
         }),
         ('Timestamps', {
             'fields': ('created_at', 'updated_at'),
@@ -107,5 +104,5 @@ class WeightBridgeDeductionAdmin(admin.ModelAdmin):
     
     def save_model(self, request, obj, form, change):
         """Recalculate deductions when saving."""
-        obj.calculate_deductions()
+        obj.calculate_total_deduction()
         super().save_model(request, obj, form, change) 

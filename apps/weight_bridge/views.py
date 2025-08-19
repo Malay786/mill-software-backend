@@ -10,14 +10,22 @@ from datetime import datetime, timedelta
 from .models import (
     WeightBridgeEntry,
     DeductionConfig,
-    WeightBridgeDeduction
+    WeightBridgeDeduction,
+    ProteinDeduction,
+    MoistureDeduction,
+    BardanaDeduction,
+    ExtraDeduction
 )
 from .serializers import (
     WeightBridgeEntrySerializer,
     DeductionConfigSerializer,
     WeightBridgeDeductionSerializer,
     DeductionCreateSerializer,
-    DeductionSummarySerializer
+    DeductionSummarySerializer,
+    ProteinDeductionSerializer,
+    MoistureDeductionSerializer,
+    BardanaDeductionSerializer,
+    ExtraDeductionSerializer
 )
 
 
@@ -28,9 +36,9 @@ class WeightBridgeEntryViewSet(viewsets.ModelViewSet):
     serializer_class = WeightBridgeEntrySerializer
     permission_classes = [IsAuthenticated]
     filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
-    filterset_fields = ['vehicle_no', 'supplier', 'entry_time', 'truckout']
-    search_fields = ['vehicle_no', 'supplier__name']
-    ordering_fields = ['entry_time', 'net_weight', 'total_amt']
+    filterset_fields = ['vehicle_no', 'supplier', 'entry_time', 'truckout', 'po_no']
+    search_fields = ['vehicle_no', 'supplier__name', 'po_no', 'bill_no']
+    ordering_fields = ['entry_time', 'net_weight', 'bill_weight', 'total_amt']
     ordering = ['-entry_time']
     
     @action(detail=True, methods=['get'])
@@ -107,6 +115,7 @@ class WeightBridgeEntryViewSet(viewsets.ModelViewSet):
                 'tare_weight': float(entry.tare_weight),
                 'gross_weight': float(entry.gross_weight),
                 'net_weight': float(entry.net_weight),
+                'bill_weight': float(entry.bill_weight),
                 'supplier': {
                     'name': entry.supplier.name,
                     'license_no': entry.supplier.license_no,
@@ -115,6 +124,9 @@ class WeightBridgeEntryViewSet(viewsets.ModelViewSet):
                 'bag_quantity': entry.bag_quantity,
                 'rate': float(entry.rate),
                 'total_amount': float(entry.total_amt),
+                'po_no': entry.po_no,
+                'bill_no': entry.bill_no,
+                'bill_amount': float(entry.bill_amount),
                 'entry_time': entry.entry_time.isoformat(),
                 'created_at': entry.created_at.isoformat()
             }
@@ -126,11 +138,12 @@ class WeightBridgeEntryViewSet(viewsets.ModelViewSet):
                     'deduction_id': deduction.deduction_id,
                     'total_deduction_amount': float(deduction.total_deduction_amount),
                     'final_amount': float(deduction.final_amount),
-                    'broker': deduction.broker,
                     'op_inop': deduction.op_inop,
-                    'up_oup': deduction.up_oup,
-                    'moisture_content': float(deduction.moisture_content) if deduction.moisture_content else None,
-                    'protein_content': float(deduction.protein_content) if deduction.protein_content else None,
+                    'hecto_litre_weight': float(deduction.hecto_litre_weight) if deduction.hecto_litre_weight else None,
+                    'dalali_amount': float(deduction.dalali_amount),
+                    'labour_amount': float(deduction.labour_amount),
+                    'tds_amount': float(deduction.tds_amount),
+                    'cd1_percentage_amount': float(deduction.cd1_percentage_amount),
                 }
             except WeightBridgeDeduction.DoesNotExist:
                 detail['deduction'] = None
@@ -164,19 +177,20 @@ class WeightBridgeEntryViewSet(viewsets.ModelViewSet):
         entries_summary = []
         
         for entry in today_entries:
-            # Get bill weight (net weight)
-            bill_weight = entry.net_weight
-            
             summary = {
                 'vehicle_no': entry.vehicle_no,
                 'tare_weight': float(entry.tare_weight),
-                'bill_weight': float(bill_weight),
+                'net_weight': float(entry.net_weight),
+                'bill_weight': float(entry.bill_weight),
                 'supplier': entry.supplier.name,
                 'bag_quantity': entry.bag_quantity,
                 'mandi_samiti_name': entry.supplier.mandi_samiti_name or '',
                 'supplier_license_no': entry.supplier.license_no,
                 'rate': float(entry.rate),
                 'total_amount': float(entry.total_amt),
+                'po_no': entry.po_no,
+                'bill_no': entry.bill_no,
+                'bill_amount': float(entry.bill_amount),
                 'entry_time': entry.entry_time.strftime('%Y-%m-%d %H:%M:%S'),
                 'weight_entry_id': str(entry.weight_entry_id)
             }
@@ -191,12 +205,19 @@ class WeightBridgeEntryViewSet(viewsets.ModelViewSet):
     
     @action(detail=False, methods=['post'])
     def truck_out(self, request):
-        """Mark a truck as out (left the premises) using vehicle number."""
+        """Mark a truck as out and set tare weight."""
         vehicle_no = request.data.get('vehicle_no')
+        tare_weight = request.data.get('tare_weight')
         
         if not vehicle_no:
             return Response(
                 {"error": "vehicle_no is required in request body"},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+        
+        if tare_weight is None:
+            return Response(
+                {"error": "tare_weight is required in request body"},
                 status=status.HTTP_400_BAD_REQUEST
             )
         
@@ -213,12 +234,15 @@ class WeightBridgeEntryViewSet(viewsets.ModelViewSet):
                     status=status.HTTP_404_NOT_FOUND
                 )
             
+            # Set tare weight and mark as out
+            from decimal import Decimal
+            weight_entry.tare_weight = Decimal(str(tare_weight))
             weight_entry.truckout = True
-            weight_entry.save()
+            weight_entry.save()  # This will auto-calculate net_weight
             
             serializer = self.get_serializer(weight_entry)
             return Response({
-                "message": f"Truck {vehicle_no} marked as out successfully",
+                "message": f"Truck {vehicle_no} marked as out with tare weight {tare_weight}",
                 "weight_entry": serializer.data
             })
             
@@ -281,7 +305,7 @@ class WeightBridgeDeductionViewSet(viewsets.ModelViewSet):
     serializer_class = WeightBridgeDeductionSerializer
     permission_classes = [IsAuthenticated]
     filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
-    filterset_fields = ['weight_entry__vehicle_no', 'weight_entry__supplier', 'broker', 'op_inop', 'up_oup', 'created_at']
+    filterset_fields = ['weight_entry__vehicle_no', 'weight_entry__supplier', 'op_inop', 'created_at']
     search_fields = ['weight_entry__vehicle_no', 'weight_entry__supplier__name']
     ordering_fields = ['created_at', 'total_deduction_amount', 'final_amount']
     ordering = ['-created_at']
@@ -327,26 +351,14 @@ class WeightBridgeDeductionViewSet(viewsets.ModelViewSet):
         summary = queryset.aggregate(
             total_entries=Count('deduction_id'),
             total_deduction_amount=Sum('total_deduction_amount'),
-            total_moisture_deduction=Sum('moisture_deduction_amount'),
-            total_bardana_deduction=Sum('bardana_deduction_amount'),
             total_dalali_amount=Sum('dalali_amount'),
             total_labour_amount=Sum('labour_amount'),
             total_tds_amount=Sum('tds_amount'),
             total_cd1_amount=Sum('cd1_percentage_amount'),
-            total_bags=Sum('total_bags'),
-            total_jute_bags=Sum('jute_bags_count'),
-            total_plastic_bags=Sum('plastic_bags_count'),
+            total_variation=Sum('variation'),
+            total_variation_deduction=Sum('variation_deduction_amount'),
             total_final_amount=Sum('final_amount')
         )
-        
-        # Get average moisture content
-        moisture_stats = queryset.filter(
-            moisture_content__isnull=False
-        ).aggregate(
-            avg_moisture=Sum('moisture_content') / Count('moisture_content')
-        )
-        
-        summary.update(moisture_stats)
         
         return Response(summary)
     
@@ -368,23 +380,24 @@ class WeightBridgeDeductionViewSet(viewsets.ModelViewSet):
             total_entries=Count('deduction_id'),
             total_deduction_amount=Sum('total_deduction_amount'),
             total_final_amount=Sum('final_amount'),
-            total_bags=Sum('total_bags')
+            total_dalali_amount=Sum('dalali_amount'),
+            total_labour_amount=Sum('labour_amount')
         ).order_by('-total_deduction_amount')
         
         return Response(supplier_summary)
     
     @action(detail=False, methods=['get'])
-    def by_broker(self, request):
-        """Get deductions grouped by broker."""
-        broker = request.query_params.get('broker')
+    def by_op_inop(self, request):
+        """Get deductions grouped by OP/INOP status."""
+        op_inop = request.query_params.get('op_inop')
         
-        if broker:
-            queryset = self.queryset.filter(broker=broker)
+        if op_inop:
+            queryset = self.queryset.filter(op_inop=op_inop)
         else:
             queryset = self.queryset
         
-        # Group by broker
-        broker_summary = queryset.values('broker').annotate(
+        # Group by op_inop
+        op_inop_summary = queryset.values('op_inop').annotate(
             total_entries=Count('deduction_id'),
             total_deduction_amount=Sum('total_deduction_amount'),
             total_dalali_amount=Sum('dalali_amount'),
@@ -392,9 +405,9 @@ class WeightBridgeDeductionViewSet(viewsets.ModelViewSet):
             total_tds_amount=Sum('tds_amount'),
             total_cd1_amount=Sum('cd1_percentage_amount'),
             total_final_amount=Sum('final_amount')
-        ).order_by('broker')
+        ).order_by('op_inop')
         
-        return Response(broker_summary)
+        return Response(op_inop_summary)
     
     @action(detail=False, methods=['get'])
     def by_date_range(self, request):
@@ -433,7 +446,7 @@ class WeightBridgeDeductionViewSet(viewsets.ModelViewSet):
     def recalculate(self, request, pk=None):
         """Recalculate deductions for a specific entry."""
         deduction = self.get_object()
-        deduction.calculate_deductions()
+        deduction.calculate_total_deduction()
         deduction.save()
         
         serializer = self.get_serializer(deduction)
@@ -454,7 +467,7 @@ class WeightBridgeDeductionViewSet(viewsets.ModelViewSet):
         for deduction_id in deduction_ids:
             try:
                 deduction = WeightBridgeDeduction.objects.get(deduction_id=deduction_id)
-                deduction.calculate_deductions()
+                deduction.calculate_total_deduction()
                 deduction.save()
                 updated_count += 1
             except WeightBridgeDeduction.DoesNotExist:
@@ -463,4 +476,56 @@ class WeightBridgeDeductionViewSet(viewsets.ModelViewSet):
         return Response({
             "message": f"Successfully recalculated {updated_count} deductions",
             "updated_count": updated_count
-        }) 
+        })
+
+
+class ProteinDeductionViewSet(viewsets.ModelViewSet):
+    """ViewSet for protein deductions."""
+    
+    queryset = ProteinDeduction.objects.all()
+    serializer_class = ProteinDeductionSerializer
+    permission_classes = [IsAuthenticated]
+    filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
+    filterset_fields = ['deduction', 'stack_name']
+    search_fields = ['stack_name', 'remark']
+    ordering_fields = ['created_at', 'protein_percentage', 'deduction_amount']
+    ordering = ['-created_at']
+
+
+class MoistureDeductionViewSet(viewsets.ModelViewSet):
+    """ViewSet for moisture deductions."""
+    
+    queryset = MoistureDeduction.objects.all()
+    serializer_class = MoistureDeductionSerializer
+    permission_classes = [IsAuthenticated]
+    filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
+    filterset_fields = ['deduction', 'stack_name']
+    search_fields = ['stack_name', 'remark']
+    ordering_fields = ['created_at', 'moisture_percentage', 'deduction_amount']
+    ordering = ['-created_at']
+
+
+class BardanaDeductionViewSet(viewsets.ModelViewSet):
+    """ViewSet for bardana deductions."""
+    
+    queryset = BardanaDeduction.objects.all()
+    serializer_class = BardanaDeductionSerializer
+    permission_classes = [IsAuthenticated]
+    filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
+    filterset_fields = ['deduction', 'bag_type', 'quality']
+    search_fields = ['remark']
+    ordering_fields = ['created_at', 'number_of_bags', 'deduction_amount']
+    ordering = ['-created_at']
+
+
+class ExtraDeductionViewSet(viewsets.ModelViewSet):
+    """ViewSet for extra deductions."""
+    
+    queryset = ExtraDeduction.objects.all()
+    serializer_class = ExtraDeductionSerializer
+    permission_classes = [IsAuthenticated]
+    filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
+    filterset_fields = ['deduction']
+    search_fields = ['remark']
+    ordering_fields = ['created_at', 'deduction_amount']
+    ordering = ['-created_at'] 

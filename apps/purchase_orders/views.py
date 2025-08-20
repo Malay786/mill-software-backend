@@ -7,6 +7,7 @@ from django.db.models import Q, Sum, Count, Prefetch
 from django.db import transaction
 from django.utils import timezone
 from decimal import Decimal
+from django.shortcuts import get_object_or_404
 
 from .models import PurchaseOrder, OrderItem, Deduction
 from .serializers import (
@@ -20,6 +21,7 @@ from .serializers import (
     DeductionSerializer,
     SupplierNotificationSerializer
 )
+from .invoice_service import PurchaseOrderInvoiceGenerator
 
 
 class PurchaseOrderViewSet(viewsets.ModelViewSet):
@@ -338,6 +340,31 @@ class PurchaseOrderViewSet(viewsets.ModelViewSet):
         purchase_order.total_quantity = totals['total_quantity'] or Decimal('0.00')
         purchase_order.total_amount = totals['total_amount'] or Decimal('0.00')
         purchase_order.save()
+    
+    @action(detail=True, methods=['get'], url_path='download-invoice')
+    def download_invoice(self, request, pk=None):
+        """Download PDF invoice for the purchase order."""
+        try:
+            purchase_order = self.get_object()
+            
+            # Check if purchase order has items
+            if not purchase_order.order_items.exists():
+                return Response({
+                    'success': False,
+                    'message': 'Cannot generate invoice for purchase order without items'
+                }, status=status.HTTP_400_BAD_REQUEST)
+            
+            # Generate PDF invoice
+            invoice_generator = PurchaseOrderInvoiceGenerator()
+            response = invoice_generator.generate_invoice_pdf(purchase_order)
+            
+            return response
+            
+        except Exception as e:
+            return Response({
+                'success': False,
+                'message': f'Error generating invoice: {str(e)}'
+            }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
     
     def handle_exception(self, exc):
         """Custom exception handling."""

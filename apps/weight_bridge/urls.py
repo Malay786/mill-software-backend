@@ -23,5 +23,5 @@ router.register(r'bardana-deductions', BardanaDeductionViewSet, basename='bardan
 router.register(r'extra-deductions', ExtraDeductionViewSet, basename='extra-deduction')
 
 urlpatterns = [
-    path('api/', include(router.urls)),
+    path('', include(router.urls)),
 ] 

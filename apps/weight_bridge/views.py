@@ -6,6 +6,7 @@ from django_filters.rest_framework import DjangoFilterBackend
 from django.db.models import Q, Sum, Count
 from django.utils import timezone
 from datetime import datetime, timedelta
+from decimal import Decimal
 
 from .models import (
     WeightBridgeEntry,
@@ -14,8 +15,11 @@ from .models import (
     ProteinDeduction,
     MoistureDeduction,
     BardanaDeduction,
-    ExtraDeduction
+    ExtraDeduction,
+    PartialOrder,
 )
+from django.db.models import Sum
+from apps.purchase_orders.models import PurchaseOrder
 from .serializers import (
     WeightBridgeEntrySerializer,
     DeductionConfigSerializer,
@@ -25,7 +29,10 @@ from .serializers import (
     ProteinDeductionSerializer,
     MoistureDeductionSerializer,
     BardanaDeductionSerializer,
-    ExtraDeductionSerializer
+    ExtraDeductionSerializer,
+    OperatorDeductionSerializer,
+    OperatorDeductionInputSerializer,
+    OperatorCreateDeductionSerializer
 )
 
 
@@ -365,10 +372,40 @@ class WeightBridgeEntryViewSet(viewsets.ModelViewSet):
                 )
             
             # Set tare weight and mark as out
-            from decimal import Decimal
             weight_entry.tare_weight = Decimal(str(tare_weight))
             weight_entry.truckout = True
             weight_entry.save()  # This will auto-calculate net_weight
+            
+            # Update PurchaseOrder delivery_type and create PartialOrder if applicable
+            try:
+                if weight_entry.po_no and weight_entry.bill_weight and weight_entry.bill_weight > 0:
+                    po = PurchaseOrder.objects.filter(po_no=weight_entry.po_no).first()
+                    if po:
+                        prior_total = PartialOrder.objects.filter(po_no=weight_entry.po_no).aggregate(
+                            total=Sum('order_weight')
+                        )['total'] or Decimal('0.00')
+                        cumulative_after = prior_total + (weight_entry.bill_weight or Decimal('0.00'))
+                        if cumulative_after < (po.total_quantity or Decimal('0.00')):
+                            # Create PartialOrder record if not already created for this entry
+                            PartialOrder.objects.get_or_create(
+                                weight_entry=weight_entry,
+                                defaults={
+                                    'po_no': weight_entry.po_no,
+                                    'order_weight': weight_entry.bill_weight,
+                                }
+                            )
+                            # Update PO delivery type to PARTIAL
+                            if po.delivery_type != PurchaseOrder.DeliveryType.PARTIAL:
+                                po.delivery_type = PurchaseOrder.DeliveryType.PARTIAL
+                                po.save(update_fields=['delivery_type'])
+                        else:
+                            # Update PO delivery type to FULL
+                            if po.delivery_type != PurchaseOrder.DeliveryType.FULL:
+                                po.delivery_type = PurchaseOrder.DeliveryType.FULL
+                                po.save(update_fields=['delivery_type'])
+            except Exception:
+                # Swallow delivery_type computation errors to not block truck_out
+                pass
             
             serializer = self.get_serializer(weight_entry)
             return Response({
@@ -446,7 +483,160 @@ class WeightBridgeDeductionViewSet(viewsets.ModelViewSet):
             return DeductionCreateSerializer
         elif self.action in ['list', 'retrieve']:
             return DeductionSummarySerializer
+        elif self.action == 'operator_view':
+            return OperatorDeductionSerializer
+        elif self.action == 'operator_set':
+            return OperatorDeductionInputSerializer
+        elif self.action == 'operator_create':
+            return OperatorCreateDeductionSerializer
         return WeightBridgeDeductionSerializer
+    
+    @action(detail=True, methods=['get'])
+    def operator_view(self, request, pk=None):
+        """Get deduction details for weight bridge operators (excludes deduction amounts/percentages)."""
+        try:
+            deduction = self.get_object()
+            serializer = OperatorDeductionSerializer(deduction)
+            return Response(serializer.data)
+        except WeightBridgeDeduction.DoesNotExist:
+            return Response(
+                {"detail": "Deduction not found"},
+                status=status.HTTP_404_NOT_FOUND
+            )
+    
+    @action(detail=True, methods=['post'])
+    def operator_set(self, request, pk=None):
+        """Set deduction details by weight bridge operators (excludes financial calculations)."""
+        try:
+            deduction = self.get_object()
+            serializer = OperatorDeductionInputSerializer(deduction, data=request.data, partial=True)
+            
+            if serializer.is_valid():
+                # Update main deduction fields
+                deduction.op_inop = serializer.validated_data.get('op_inop', deduction.op_inop)
+                deduction.hecto_litre_weight = serializer.validated_data.get('hecto_litre_weight', deduction.hecto_litre_weight)
+                deduction.save()
+                
+                # Handle protein deductions
+                if 'protein_deductions' in serializer.validated_data:
+                    # Clear existing protein deductions
+                    deduction.protein_deductions.all().delete()
+                    # Create new ones
+                    for protein_data in serializer.validated_data['protein_deductions']:
+                        protein_data['deduction'] = deduction
+                        ProteinDeduction.objects.create(**protein_data)
+                
+                # Handle moisture deductions
+                if 'moisture_deductions' in serializer.validated_data:
+                    # Clear existing moisture deductions
+                    deduction.moisture_deductions.all().delete()
+                    # Create new ones
+                    for moisture_data in serializer.validated_data['moisture_deductions']:
+                        moisture_data['deduction'] = deduction
+                        MoistureDeduction.objects.create(**moisture_data)
+                
+                # Handle bardana deductions
+                if 'bardana_deductions' in serializer.validated_data:
+                    # Clear existing bardana deductions
+                    deduction.bardana_deductions.all().delete()
+                    # Create new ones
+                    for bardana_data in serializer.validated_data['bardana_deductions']:
+                        bardana_data['deduction'] = deduction
+                        BardanaDeduction.objects.create(**bardana_data)
+                
+                # Handle extra deductions
+                if 'extra_deductions' in serializer.validated_data:
+                    # Clear existing extra deductions
+                    deduction.extra_deductions.all().delete()
+                    # Create new ones
+                    for extra_data in serializer.validated_data['extra_deductions']:
+                        extra_data['deduction'] = deduction
+                        ExtraDeduction.objects.create(**extra_data)
+                
+                # Return updated deduction details
+                response_serializer = OperatorDeductionSerializer(deduction)
+                return Response({
+                    "message": "Deduction details updated successfully",
+                    "deduction": response_serializer.data
+                })
+            else:
+                return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+                
+        except WeightBridgeDeduction.DoesNotExist:
+            return Response(
+                {"detail": "Deduction not found"},
+                status=status.HTTP_404_NOT_FOUND
+            )
+        except Exception as e:
+            return Response(
+                {"detail": f"Error updating deduction: {str(e)}"},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+    
+    @action(detail=False, methods=['post'])
+    def operator_create(self, request):
+        """Create deduction by weight bridge entry ID - operator endpoint."""
+        try:
+            serializer = OperatorCreateDeductionSerializer(data=request.data)
+            
+            if serializer.is_valid():
+                # Get the weight bridge entry
+                weight_entry = WeightBridgeEntry.objects.get(
+                    weight_entry_id=serializer.validated_data['weight_entry_id']
+                )
+                
+                # Create the main deduction with default values
+                deduction_data = {
+                    'weight_entry': weight_entry,
+                    'op_inop': 'op',  # Default value
+                    'hecto_litre_weight': None  # Default to None
+                }
+                
+                deduction = WeightBridgeDeduction.objects.create(**deduction_data)
+                
+                # Create protein deductions
+                if 'protein_deductions' in serializer.validated_data:
+                    for protein_data in serializer.validated_data['protein_deductions']:
+                        protein_data['deduction'] = deduction
+                        ProteinDeduction.objects.create(**protein_data)
+                
+                # Create moisture deductions
+                if 'moisture_deductions' in serializer.validated_data:
+                    for moisture_data in serializer.validated_data['moisture_deductions']:
+                        moisture_data['deduction'] = deduction
+                        MoistureDeduction.objects.create(**moisture_data)
+                
+                # Create bardana deductions
+                if 'bardana_deductions' in serializer.validated_data:
+                    for bardana_data in serializer.validated_data['bardana_deductions']:
+                        bardana_data['deduction'] = deduction
+                        BardanaDeduction.objects.create(**bardana_data)
+                
+                # Create extra deductions
+                if 'extra_deductions' in serializer.validated_data:
+                    for extra_data in serializer.validated_data['extra_deductions']:
+                        extra_data['deduction'] = deduction
+                        ExtraDeduction.objects.create(**extra_data)
+                
+                # Return created deduction details
+                response_serializer = OperatorDeductionSerializer(deduction)
+                return Response({
+                    "message": "Deduction created successfully",
+                    "deduction": response_serializer.data
+                }, status=status.HTTP_201_CREATED)
+            else:
+                return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+                
+        except WeightBridgeEntry.DoesNotExist:
+            return Response(
+                {"detail": "Weight bridge entry not found"},
+                status=status.HTTP_404_NOT_FOUND
+            )
+        except Exception as e:
+            return Response(
+                {"detail": f"Error creating deduction: {str(e)}"},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
     
     @action(detail=False, methods=['get'])
     def summary(self, request):

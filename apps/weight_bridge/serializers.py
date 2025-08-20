@@ -176,8 +176,8 @@ class ProteinDeductionSerializer(serializers.ModelSerializer):
     class Meta:
         model = ProteinDeduction
         fields = [
-            'id', 'deduction', 'stack_name', 'protein_percentage', 
-            'remark', 'deduction_amount', 'created_at', 'updated_at'
+            'id', 'deduction', 'stack_no', 'protein_percentage', 
+            'remark', 'deduction_percentage', 'created_at', 'updated_at'
         ]
         read_only_fields = ['id', 'created_at', 'updated_at']
 
@@ -188,8 +188,8 @@ class MoistureDeductionSerializer(serializers.ModelSerializer):
     class Meta:
         model = MoistureDeduction
         fields = [
-            'id', 'deduction', 'stack_name', 'moisture_percentage', 
-            'remark', 'deduction_amount', 'created_at', 'updated_at'
+            'id', 'deduction', 'stack_no', 'moisture_percentage', 
+            'remark', 'deduction_percentage', 'created_at', 'updated_at'
         ]
         read_only_fields = ['id', 'created_at', 'updated_at']
 
@@ -212,7 +212,7 @@ class ExtraDeductionSerializer(serializers.ModelSerializer):
     class Meta:
         model = ExtraDeduction
         fields = [
-            'id', 'deduction', 'remark', 'deduction_amount', 
+            'id', 'deduction', 'remark', 'deduction_percentage', 
             'created_at', 'updated_at'
         ]
         read_only_fields = ['id', 'created_at', 'updated_at']
@@ -224,3 +224,166 @@ class TodaySummarySerializer(serializers.Serializer):
     date = serializers.DateField()
     total_entries = serializers.IntegerField()
     entries = serializers.ListField()
+
+
+# Operator-specific serializers (exclude deduction amounts/percentages)
+class OperatorProteinDeductionSerializer(serializers.ModelSerializer):
+    """Serializer for ProteinDeduction model - operator view (excludes deduction_percentage)."""
+    
+    class Meta:
+        model = ProteinDeduction
+        fields = [
+            'id', 'stack_no', 'protein_percentage', 
+            'remark', 'created_at', 'updated_at'
+        ]
+        read_only_fields = ['id', 'created_at', 'updated_at']
+
+
+class OperatorMoistureDeductionSerializer(serializers.ModelSerializer):
+    """Serializer for MoistureDeduction model - operator view (excludes deduction_percentage)."""
+    
+    class Meta:
+        model = MoistureDeduction
+        fields = [
+            'id', 'stack_no', 'moisture_percentage', 
+            'remark', 'created_at', 'updated_at'
+        ]
+        read_only_fields = ['id', 'created_at', 'updated_at']
+
+
+class OperatorBardanaDeductionSerializer(serializers.ModelSerializer):
+    """Serializer for BardanaDeduction model - operator view (excludes deduction_amount)."""
+    
+    class Meta:
+        model = BardanaDeduction
+        fields = [
+            'id', 'number_of_bags', 'bag_type', 'quality',
+            'remark', 'created_at', 'updated_at'
+        ]
+        read_only_fields = ['id', 'created_at', 'updated_at']
+
+
+class OperatorExtraDeductionSerializer(serializers.ModelSerializer):
+    """Serializer for ExtraDeduction model - operator view (excludes deduction_percentage)."""
+    
+    class Meta:
+        model = ExtraDeduction
+        fields = [
+            'id', 'remark', 'created_at', 'updated_at'
+        ]
+        read_only_fields = ['id', 'created_at', 'updated_at']
+
+
+class OperatorDeductionSerializer(serializers.ModelSerializer):
+    """Serializer for WeightBridgeDeduction - operator view (excludes all financial and operational fields)."""
+    
+    protein_deductions = OperatorProteinDeductionSerializer(many=True, read_only=True)
+    moisture_deductions = OperatorMoistureDeductionSerializer(many=True, read_only=True)
+    bardana_deductions = OperatorBardanaDeductionSerializer(many=True, read_only=True)
+    extra_deductions = OperatorExtraDeductionSerializer(many=True, read_only=True)
+    
+    class Meta:
+        model = WeightBridgeDeduction
+        fields = [
+            'deduction_id',
+            'protein_deductions',
+            'moisture_deductions',
+            'bardana_deductions',
+            'extra_deductions',
+            'created_at',
+            'updated_at'
+        ]
+        read_only_fields = ['deduction_id', 'created_at', 'updated_at']
+
+
+# Operator input serializers for setting deduction details
+class OperatorProteinDeductionInputSerializer(serializers.ModelSerializer):
+    """Serializer for creating/updating ProteinDeduction - operator input."""
+    
+    class Meta:
+        model = ProteinDeduction
+        fields = [
+            'stack_no', 'protein_percentage', 'remark'
+        ]
+
+
+class OperatorMoistureDeductionInputSerializer(serializers.ModelSerializer):
+    """Serializer for creating/updating MoistureDeduction - operator input."""
+    
+    class Meta:
+        model = MoistureDeduction
+        fields = [
+            'stack_no', 'moisture_percentage', 'remark'
+        ]
+
+
+class OperatorBardanaDeductionInputSerializer(serializers.ModelSerializer):
+    """Serializer for creating/updating BardanaDeduction - operator input."""
+    
+    class Meta:
+        model = BardanaDeduction
+        fields = [
+            'number_of_bags', 'bag_type', 'quality', 'remark'
+        ]
+
+
+class OperatorExtraDeductionInputSerializer(serializers.ModelSerializer):
+    """Serializer for creating/updating ExtraDeduction - operator input."""
+    
+    class Meta:
+        model = ExtraDeduction
+        fields = [
+            'remark'
+        ]
+
+
+class OperatorDeductionInputSerializer(serializers.ModelSerializer):
+    """Serializer for updating WeightBridgeDeduction - operator input."""
+    
+    protein_deductions = OperatorProteinDeductionInputSerializer(many=True, required=False)
+    moisture_deductions = OperatorMoistureDeductionInputSerializer(many=True, required=False)
+    bardana_deductions = OperatorBardanaDeductionInputSerializer(many=True, required=False)
+    extra_deductions = OperatorExtraDeductionInputSerializer(many=True, required=False)
+    
+    class Meta:
+        model = WeightBridgeDeduction
+        fields = [
+            'op_inop',
+            'hecto_litre_weight',
+            'protein_deductions',
+            'moisture_deductions',
+            'bardana_deductions',
+            'extra_deductions'
+        ]
+
+
+class OperatorCreateDeductionSerializer(serializers.ModelSerializer):
+    """Serializer for creating WeightBridgeDeduction by weight bridge entry ID - operator input."""
+    
+    weight_entry_id = serializers.UUIDField(
+        help_text="Weight bridge entry ID to create deduction for"
+    )
+    protein_deductions = OperatorProteinDeductionInputSerializer(many=True, required=False)
+    moisture_deductions = OperatorMoistureDeductionInputSerializer(many=True, required=False)
+    bardana_deductions = OperatorBardanaDeductionInputSerializer(many=True, required=False)
+    extra_deductions = OperatorExtraDeductionInputSerializer(many=True, required=False)
+    
+    class Meta:
+        model = WeightBridgeDeduction
+        fields = [
+            'weight_entry_id',
+            'protein_deductions',
+            'moisture_deductions',
+            'bardana_deductions',
+            'extra_deductions'
+        ]
+    
+    def validate_weight_entry_id(self, value):
+        """Validate that the weight bridge entry exists and doesn't already have a deduction."""
+        try:
+            weight_entry = WeightBridgeEntry.objects.get(weight_entry_id=value)
+            if hasattr(weight_entry, 'deduction'):
+                raise serializers.ValidationError("This weight bridge entry already has a deduction.")
+            return value
+        except WeightBridgeEntry.DoesNotExist:
+            raise serializers.ValidationError("Weight bridge entry not found.")

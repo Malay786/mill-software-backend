@@ -96,7 +96,7 @@ class WeightBridgeEntry(models.Model):
         default=Decimal('0.00'),
         help_text="Rate per unit"
     )
-    
+
     # Optional linkage to a Purchase Order by number
     po_no = models.CharField(
         max_length=50,
@@ -163,6 +163,52 @@ class WeightBridgeEntry(models.Model):
     def __str__(self):
         return f"Vehicle {self.vehicle_no} - {self.supplier.name} ({self.entry_time.strftime('%Y-%m-%d %H:%M')})"
 
+
+class PartialOrder(models.Model):
+    """
+    Records partial deliveries against a purchase order number.
+    Created when a weight bridge entry is marked as PARTIAL.
+    """
+
+    id = models.UUIDField(
+        primary_key=True,
+        default=uuid.uuid4,
+        editable=False
+    )
+
+    po_no = models.CharField(
+        max_length=50,
+        db_index=True,
+        help_text="Purchase Order number"
+    )
+
+    weight_entry = models.OneToOneField(
+        WeightBridgeEntry,
+        on_delete=models.CASCADE,
+        related_name='partial_order_record',
+        help_text="Associated weight bridge entry"
+    )
+
+    order_weight = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        validators=[MinValueValidator(Decimal('0.00'))],
+        help_text="Bill weight of this partial delivery"
+    )
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'partial_orders'
+        verbose_name = 'Partial Order'
+        verbose_name_plural = 'Partial Orders'
+        indexes = [
+            models.Index(fields=['po_no']),
+        ]
+
+    def __str__(self):
+        return f"Partial PO {self.po_no} - {self.order_weight}"
 
 class DeductionConfig(models.Model):
     """
@@ -339,21 +385,27 @@ class WeightBridgeDeduction(models.Model):
         total += self.dalali_amount
         total += self.labour_amount
         
-        # Sum protein deductions
+        # Calculate protein deductions (percentage-based)
         for protein_deduction in self.protein_deductions.all():
-            total += protein_deduction.deduction_amount
+            # Calculate amount from percentage: (deduction_percentage / 100) * bill_weight
+            protein_amount = (protein_deduction.deduction_percentage / Decimal('100.00')) * bill_weight
+            total += protein_amount
         
-        # Sum moisture deductions
+        # Calculate moisture deductions (percentage-based)
         for moisture_deduction in self.moisture_deductions.all():
-            total += moisture_deduction.deduction_amount
+            # Calculate amount from percentage: (deduction_percentage / 100) * bill_weight
+            moisture_amount = (moisture_deduction.deduction_percentage / Decimal('100.00')) * bill_weight
+            total += moisture_amount
         
-        # Sum bardana deductions
+        # Sum bardana deductions (amount-based)
         for bardana_deduction in self.bardana_deductions.all():
             total += bardana_deduction.deduction_amount
         
-        # Sum extra deductions
+        # Calculate extra deductions (percentage-based)
         for extra_deduction in self.extra_deductions.all():
-            total += extra_deduction.deduction_amount
+            # Calculate amount from percentage: (deduction_percentage / 100) * bill_weight
+            extra_amount = (extra_deduction.deduction_percentage / Decimal('100.00')) * bill_weight
+            total += extra_amount
         
         # Add other fixed amounts
         total += self.variation_deduction_amount
@@ -442,9 +494,9 @@ class ProteinDeduction(models.Model):
         help_text="Associated main deduction"
     )
     
-    stack_name = models.CharField(
-        max_length=100,
-        help_text="Name/identifier for the protein stack"
+    stack_no = models.IntegerField(
+        validators=[MinValueValidator(1)],
+        help_text="Stack number (1, 2, 3, etc.)"
     )
     
     protein_percentage = models.DecimalField(
@@ -459,12 +511,12 @@ class ProteinDeduction(models.Model):
         help_text="Remarks for this protein deduction"
     )
     
-    deduction_amount = models.DecimalField(
-        max_digits=10,
+    deduction_percentage = models.DecimalField(
+        max_digits=5,
         decimal_places=2,
         default=Decimal('0.00'),
         validators=[MinValueValidator(Decimal('0.00'))],
-        help_text="Deduction amount for this protein stack"
+        help_text="Deduction percentage for this protein stack"
     )
     
     created_at = models.DateTimeField(auto_now_add=True)
@@ -474,10 +526,10 @@ class ProteinDeduction(models.Model):
         db_table = 'protein_deductions'
         verbose_name = 'Protein Deduction'
         verbose_name_plural = 'Protein Deductions'
-        unique_together = ['deduction', 'stack_name']
+        # Removed unique constraint to allow multiple entries with same stack_no
     
     def __str__(self):
-        return f"Protein {self.stack_name} - {self.protein_percentage}% - ₹{self.deduction_amount}"
+        return f"Protein Stack {self.stack_no} - {self.protein_percentage}% - {self.deduction_percentage}%"
 
 
 class MoistureDeduction(models.Model):
@@ -498,9 +550,9 @@ class MoistureDeduction(models.Model):
         help_text="Associated main deduction"
     )
     
-    stack_name = models.CharField(
-        max_length=100,
-        help_text="Name/identifier for the moisture stack"
+    stack_no = models.IntegerField(
+        validators=[MinValueValidator(1)],
+        help_text="Stack number (1, 2, 3, etc.)"
     )
     
     moisture_percentage = models.DecimalField(
@@ -515,12 +567,12 @@ class MoistureDeduction(models.Model):
         help_text="Remarks for this moisture deduction"
     )
     
-    deduction_amount = models.DecimalField(
-        max_digits=10,
+    deduction_percentage = models.DecimalField(
+        max_digits=5,
         decimal_places=2,
         default=Decimal('0.00'),
         validators=[MinValueValidator(Decimal('0.00'))],
-        help_text="Deduction amount for this moisture stack"
+        help_text="Deduction percentage for this moisture stack"
     )
     
     created_at = models.DateTimeField(auto_now_add=True)
@@ -530,10 +582,10 @@ class MoistureDeduction(models.Model):
         db_table = 'moisture_deductions'
         verbose_name = 'Moisture Deduction'
         verbose_name_plural = 'Moisture Deductions'
-        unique_together = ['deduction', 'stack_name']
+        # Removed unique constraint to allow multiple entries with same stack_no
     
     def __str__(self):
-        return f"Moisture {self.stack_name} - {self.moisture_percentage}% - ₹{self.deduction_amount}"
+        return f"Moisture Stack {self.stack_no} - {self.moisture_percentage}% - {self.deduction_percentage}%"
 
 
 class BardanaDeduction(models.Model):
@@ -631,11 +683,11 @@ class ExtraDeduction(models.Model):
         help_text="Reason/description for this extra deduction"
     )
     
-    deduction_amount = models.DecimalField(
-        max_digits=10,
+    deduction_percentage = models.DecimalField(
+        max_digits=5,
         decimal_places=2,
         validators=[MinValueValidator(Decimal('0.00'))],
-        help_text="Deduction amount for this extra deduction"
+        help_text="Deduction percentage for this extra deduction"
     )
     
     created_at = models.DateTimeField(auto_now_add=True)
@@ -647,4 +699,4 @@ class ExtraDeduction(models.Model):
         verbose_name_plural = 'Extra Deductions'
     
     def __str__(self):
-        return f"Extra - {self.remark[:50]} - ₹{self.deduction_amount}" 
+        return f"Extra - {self.remark[:50]} - {self.deduction_percentage}%" 

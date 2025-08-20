@@ -107,6 +107,7 @@ class PurchaseOrderSerializer(serializers.ModelSerializer):
             'created_by_name',
             'po_date',
             'delivery_date',
+            'delivery_type',
             'status',
             'total_quantity',
             'total_amount',
@@ -116,7 +117,7 @@ class PurchaseOrderSerializer(serializers.ModelSerializer):
             'updated_at'
         ]
         read_only_fields = [
-            'po_id', 'total_quantity', 'total_amount', 
+            'po_id', 'total_quantity', 'total_amount', 'delivery_type',
             'created_at', 'updated_at'
         ]
 
@@ -264,6 +265,7 @@ class PurchaseOrderSummarySerializer(serializers.ModelSerializer):
             'supplier_name',
             'po_date',
             'delivery_date',
+            'delivery_type',
             'status',
             'total_quantity',
             'total_amount',

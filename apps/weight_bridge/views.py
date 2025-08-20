@@ -157,6 +157,136 @@ class WeightBridgeEntryViewSet(viewsets.ModelViewSet):
         })
     
     @action(detail=False, methods=['get'])
+    def truckout_entries(self, request):
+        """Get all weight bridge entries where trucks have left (truckout=True)."""
+        # Get all entries where truckout=True
+        truckout_entries = self.queryset.filter(
+            truckout=True
+        ).select_related('supplier').order_by('-entry_time')
+        
+        # Apply filters if provided
+        vehicle_no = request.query_params.get('vehicle_no')
+        if vehicle_no:
+            truckout_entries = truckout_entries.filter(vehicle_no__icontains=vehicle_no)
+        
+        supplier_id = request.query_params.get('supplier')
+        if supplier_id:
+            truckout_entries = truckout_entries.filter(supplier_id=supplier_id)
+        
+        date_from = request.query_params.get('date_from')
+        if date_from:
+            try:
+                date_from = datetime.strptime(date_from, '%Y-%m-%d').date()
+                truckout_entries = truckout_entries.filter(entry_time__date__gte=date_from)
+            except ValueError:
+                return Response(
+                    {"error": "Invalid date_from format. Use YYYY-MM-DD"},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+        
+        date_to = request.query_params.get('date_to')
+        if date_to:
+            try:
+                date_to = datetime.strptime(date_to, '%Y-%m-%d').date()
+                truckout_entries = truckout_entries.filter(entry_time__date__lte=date_to)
+            except ValueError:
+                return Response(
+                    {"error": "Invalid date_to format. Use YYYY-MM-DD"},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+        
+        # Paginate results
+        page = self.paginate_queryset(truckout_entries)
+        if page is not None:
+            entries_data = []
+            for entry in page:
+                entry_data = {
+                    'weight_entry_id': entry.weight_entry_id,
+                    'vehicle_no': entry.vehicle_no,
+                    'gross_weight': float(entry.gross_weight),
+                    'tare_weight': float(entry.tare_weight),
+                    'net_weight': float(entry.net_weight),
+                    'bill_weight': float(entry.bill_weight),
+                    'supplier': {
+                        'supplier_id': entry.supplier.supplier_id,
+                        'name': entry.supplier.name,
+                        'license_no': entry.supplier.license_no,
+                        'gst_no': entry.supplier.gst_no,
+                    },
+                    'entry_time': entry.entry_time.isoformat(),
+                    'truckout_time': entry.updated_at.isoformat(),
+                    'bag_quantity': entry.bag_quantity,
+                    'rate': float(entry.rate),
+                    'total_amount': float(entry.total_amt),
+                    'po_no': entry.po_no,
+                    'bill_no': entry.bill_no,
+                    'bill_amount': float(entry.bill_amount),
+                    'created_at': entry.created_at.isoformat(),
+                }
+                
+                # Try to get deduction information if available
+                try:
+                    deduction = WeightBridgeDeduction.objects.get(weight_entry=entry)
+                    entry_data['deduction'] = {
+                        'deduction_id': deduction.deduction_id,
+                        'total_deduction_amount': float(deduction.total_deduction_amount),
+                        'final_amount': float(deduction.final_amount),
+                        'op_inop': deduction.op_inop,
+                    }
+                except WeightBridgeDeduction.DoesNotExist:
+                    entry_data['deduction'] = None
+                
+                entries_data.append(entry_data)
+            
+            return self.get_paginated_response(entries_data)
+        
+        # If no pagination, return all results
+        entries_data = []
+        for entry in truckout_entries:
+            entry_data = {
+                'weight_entry_id': entry.weight_entry_id,
+                'vehicle_no': entry.vehicle_no,
+                'gross_weight': float(entry.gross_weight),
+                'tare_weight': float(entry.tare_weight),
+                'net_weight': float(entry.net_weight),
+                'bill_weight': float(entry.bill_weight),
+                'supplier': {
+                    'supplier_id': entry.supplier.supplier_id,
+                    'name': entry.supplier.name,
+                    'license_no': entry.supplier.license_no,
+                    'gst_no': entry.supplier.gst_no,
+                },
+                'entry_time': entry.entry_time.isoformat(),
+                'truckout_time': entry.updated_at.isoformat(),
+                'bag_quantity': entry.bag_quantity,
+                'rate': float(entry.rate),
+                'total_amount': float(entry.total_amt),
+                'po_no': entry.po_no,
+                'bill_no': entry.bill_no,
+                'bill_amount': float(entry.bill_amount),
+                'created_at': entry.created_at.isoformat(),
+            }
+            
+            # Try to get deduction information if available
+            try:
+                deduction = WeightBridgeDeduction.objects.get(weight_entry=entry)
+                entry_data['deduction'] = {
+                    'deduction_id': deduction.deduction_id,
+                    'total_deduction_amount': float(deduction.total_deduction_amount),
+                    'final_amount': float(deduction.final_amount),
+                    'op_inop': deduction.op_inop,
+                }
+            except WeightBridgeDeduction.DoesNotExist:
+                entry_data['deduction'] = None
+            
+            entries_data.append(entry_data)
+        
+        return Response({
+            'count': len(entries_data),
+            'results': entries_data
+        })
+
+    @action(detail=False, methods=['get'])
     def today_summary(self, request):
         """Get detailed summary of all today's weight bridge entries with required fields."""
         today = timezone.now().date()

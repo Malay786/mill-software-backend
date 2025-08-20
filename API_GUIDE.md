@@ -655,6 +655,149 @@ GET /api/v1/weight-bridge/api/entries/vehicle_details/?vehicle_no=MH12AB1234
 Authorization: Bearer <access_token>
 ```
 
+##### Get Truckout Entries
+```http
+GET /api/v1/weight-bridge/api/entries/truckout_entries/
+Authorization: Bearer <access_token>
+```
+
+**Query Parameters:**
+- `vehicle_no`: Filter by vehicle number (partial match)
+- `supplier`: Filter by supplier ID
+- `date_from`: Filter from date (YYYY-MM-DD format)
+- `date_to`: Filter to date (YYYY-MM-DD format)
+- `page`: Page number for pagination
+
+**Response:**
+```json
+{
+  "count": 3,
+  "next": null,
+  "previous": null,
+  "results": [
+    {
+      "weight_entry_id": "550e8400-e29b-41d4-a716-446655440001",
+      "vehicle_no": "MH12AB1234",
+      "gross_weight": 15000.50,
+      "tare_weight": 5000.00,
+      "net_weight": 10000.50,
+      "bill_weight": 10000.50,
+      "supplier": {
+        "supplier_id": "550e8400-e29b-41d4-a716-446655440002",
+        "name": "ABC Suppliers Pvt Ltd",
+        "license_no": "LIC123456",
+        "gst_no": "GST123456789"
+      },
+      "entry_time": "2024-01-15T10:30:00Z",
+      "truckout_time": "2024-01-15T14:30:00Z",
+      "bag_quantity": 100,
+      "rate": 1000.00,
+      "total_amount": 100000.00,
+      "po_no": "PO-2024-0001",
+      "bill_no": "BILL001",
+      "bill_amount": 100000.00,
+      "created_at": "2024-01-15T10:30:00Z",
+      "deduction": {
+        "deduction_id": "550e8400-e29b-41d4-a716-446655440003",
+        "total_deduction_amount": 5000.00,
+        "final_amount": 95000.00,
+        "op_inop": "op"
+      }
+    },
+    {
+      "weight_entry_id": "550e8400-e29b-41d4-a716-446655440004",
+      "vehicle_no": "UP32CD5678",
+      "gross_weight": 18000.75,
+      "tare_weight": 6000.00,
+      "net_weight": 12000.75,
+      "bill_weight": 12000.75,
+      "supplier": {
+        "supplier_id": "550e8400-e29b-41d4-a716-446655440005",
+        "name": "XYZ Trading Company",
+        "license_no": "LIC789012",
+        "gst_no": "GST987654321"
+      },
+      "entry_time": "2024-01-15T11:45:00Z",
+      "truckout_time": "2024-01-15T16:20:00Z",
+      "bag_quantity": 120,
+      "rate": 1200.00,
+      "total_amount": 144000.00,
+      "po_no": "PO-2024-0002",
+      "bill_no": "BILL002",
+      "bill_amount": 144000.00,
+      "created_at": "2024-01-15T11:45:00Z",
+      "deduction": null
+    },
+    {
+      "weight_entry_id": "550e8400-e29b-41d4-a716-446655440006",
+      "vehicle_no": "DL01EF9012",
+      "gross_weight": 12000.25,
+      "tare_weight": 4000.00,
+      "net_weight": 8000.25,
+      "bill_weight": 8000.25,
+      "supplier": {
+        "supplier_id": "550e8400-e29b-41d4-a716-446655440007",
+        "name": "PQR Agro Products",
+        "license_no": "LIC345678",
+        "gst_no": "GST456789123"
+      },
+      "entry_time": "2024-01-15T13:15:00Z",
+      "truckout_time": "2024-01-15T17:45:00Z",
+      "bag_quantity": 80,
+      "rate": 900.00,
+      "total_amount": 72000.00,
+      "po_no": null,
+      "bill_no": null,
+      "bill_amount": 0.00,
+      "created_at": "2024-01-15T13:15:00Z",
+      "deduction": {
+        "deduction_id": "550e8400-e29b-41d4-a716-446655440008",
+        "total_deduction_amount": 3000.00,
+        "final_amount": 69000.00,
+        "op_inop": "inop"
+      }
+    }
+  ]
+}
+```
+
+**Response Field Descriptions:**
+
+- **`count`**: Total number of truckout entries
+- **`next`/`previous`**: Pagination links (null if no pagination)
+- **`results`**: Array of truckout entries, each containing:
+
+### **Entry Details:**
+- **`weight_entry_id`**: Unique identifier for the weight entry
+- **`vehicle_no`**: Vehicle registration number
+- **`gross_weight`**: Total weight with load
+- **`tare_weight`**: Empty vehicle weight
+- **`net_weight`**: Cargo weight (gross - tare)
+- **`bill_weight`**: Weight used for billing
+- **`entry_time`**: When the truck entered
+- **`truckout_time`**: When the truck left (updated_at timestamp)
+- **`bag_quantity`**: Number of bags
+- **`rate`**: Rate per unit
+- **`total_amount`**: Total amount
+- **`po_no`**: Purchase order number (can be null)
+- **`bill_no`**: Bill/invoice number (can be null)
+- **`bill_amount`**: Bill amount (can be 0.00)
+
+### **Supplier Information:**
+- **`supplier_id`**: Unique supplier identifier
+- **`name`**: Supplier company name
+- **`license_no`**: Supplier license number
+- **`gst_no`**: Supplier GST number
+
+### **Deduction Information (if available):**
+- **`deduction_id`**: Unique deduction identifier
+- **`total_deduction_amount`**: Total deductions applied
+- **`final_amount`**: Final amount after deductions
+- **`op_inop`**: OP/INOP status
+- **`deduction`**: Can be `null` if no deduction record exists
+
+**Note:** This endpoint returns only entries where `truckout=True` (trucks that have completed delivery and left the premises).
+
 **Query Parameters:**
 - `vehicle_no`: Vehicle number (required)
 

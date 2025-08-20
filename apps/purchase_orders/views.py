@@ -365,6 +365,28 @@ class PurchaseOrderViewSet(viewsets.ModelViewSet):
                 'success': False,
                 'message': f'Error generating invoice: {str(e)}'
             }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    @action(detail=False, methods=['get'], url_path='download-invoice/(?P<po_no>[^/.]+)')
+    def download_invoice_by_po_no(self, request, po_no=None):
+        """Download PDF invoice by purchase order number (po_no)."""
+        try:
+            purchase_order = get_object_or_404(PurchaseOrder, po_no=po_no)
+
+            if not purchase_order.order_items.exists():
+                return Response({
+                    'success': False,
+                    'message': 'Cannot generate invoice for purchase order without items'
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            invoice_generator = PurchaseOrderInvoiceGenerator()
+            response = invoice_generator.generate_invoice_pdf(purchase_order)
+            return response
+
+        except Exception as e:
+            return Response({
+                'success': False,
+                'message': f'Error generating invoice: {str(e)}'
+            }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
     
     def handle_exception(self, exc):
         """Custom exception handling."""

@@ -77,7 +77,7 @@ class PurchaseOrder(models.Model):
         decimal_places=2,
         validators=[MinValueValidator(Decimal('0.00'))],
         default=Decimal('0.00'),
-        help_text="Total quantity ordered"
+        help_text="Total quantity (weight) in quintals"
     )
     
     total_amount = models.DecimalField(
@@ -179,7 +179,7 @@ class OrderItem(models.Model):
         max_digits=10,
         decimal_places=2,
         validators=[MinValueValidator(Decimal('0.01'))],
-        help_text="Quantity ordered"
+        help_text="Quantity (weight) in quintals"
     )
     
     rate = models.DecimalField(

@@ -266,7 +266,7 @@ class PurchaseOrderInvoiceGenerator:
             return elements
         
         # Table headers
-        headers = ['S.No', 'Product Name', 'Quantity', 'Rate (₹)', 'Total Value (₹)']
+        headers = ['S.No', 'Product Name', 'Quantity (quintals)', 'Rate (₹)', 'Total Value (₹)']
         
         # Table data
         table_data = [headers]
@@ -315,7 +315,7 @@ class PurchaseOrderInvoiceGenerator:
         
         # Totals table
         totals_data = [
-            ['Total Quantity', f"{total_quantity:,.2f} units"],
+            ['Total Quantity', f"{total_quantity:,.2f} quintals"],
             ['Total Amount', f"₹{total_amount:,.2f}"],
             ['', ''],
             ['GRAND TOTAL', f"₹{total_amount:,.2f}"]

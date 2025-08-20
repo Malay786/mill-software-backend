@@ -23,7 +23,8 @@ urlpatterns = [
 # GET    /api/v1/purchase-orders/{po_id}/status/            - Get PO status and quantities
 # PATCH  /api/v1/purchase-orders/{po_id}/status/            - Update PO status
 # POST   /api/v1/purchase-orders/{po_id}/send-to-supplier/  - Send PO to supplier
-# GET    /api/v1/purchase-orders/{po_id}/download-invoice/  - Download PDF invoice for PO
+# GET    /api/v1/purchase-orders/{po_id}/download-invoice/  - Download PDF invoice for PO by ID
+# GET    /api/v1/purchase-orders/download-invoice/{po_no}/  - Download PDF invoice for PO by number
 # GET    /api/v1/purchase-orders/{po_id}/items/             - Get all PO items
 # POST   /api/v1/purchase-orders/{po_id}/items/             - Add item to PO
 # PUT    /api/v1/purchase-orders/{po_id}/items/{item_id}/   - Update PO item

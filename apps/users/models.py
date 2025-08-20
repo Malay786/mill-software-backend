@@ -49,6 +49,7 @@ class User(AbstractUser):
         ACCOUNTANT = 'ACCOUNTANT', 'Accountant'
         SUPERVISOR = 'SUPERVISOR', 'Supervisor'
         SUPPLIER = 'SUPPLIER', 'Supplier'
+        BROKER = 'BROKER', 'Broker'
     
     # Custom UUID primary key
     user_id = models.UUIDField(
@@ -149,4 +150,9 @@ class User(AbstractUser):
     @property
     def is_supplier(self):
         """Check if user is a supplier."""
-        return self.role == self.UserRole.SUPPLIER 
+        return self.role == self.UserRole.SUPPLIER
+    
+    @property
+    def is_broker(self):
+        """Check if user is a broker."""
+        return self.role == self.UserRole.BROKER 

@@ -41,7 +41,6 @@ from .serializers import (
 class WeightBridgeEntryViewSet(viewsets.ModelViewSet):
     """ViewSet for weight bridge entries."""
     
-    queryset = WeightBridgeEntry.objects.all()
     serializer_class = WeightBridgeEntrySerializer
     permission_classes = [IsAuthenticated]
     filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
@@ -49,6 +48,28 @@ class WeightBridgeEntryViewSet(viewsets.ModelViewSet):
     search_fields = ['vehicle_no', 'supplier__name', 'po_no', 'bill_no']
     ordering_fields = ['entry_time', 'net_weight', 'bill_weight', 'total_amt']
     ordering = ['-entry_time']
+    
+    def get_queryset(self):
+        """Override to filter entries where truckout=False by default."""
+        queryset = WeightBridgeEntry.objects.all()
+        
+        # For the main list endpoint, only return entries where truckout=False
+        if self.action == 'list':
+            queryset = queryset.filter(truckout=False)
+        # For truck_out action, we need all entries to find the one to mark as out
+        elif self.action == 'truck_out':
+            queryset = WeightBridgeEntry.objects.all()
+        # For truckout_entries action, we need all entries to filter by truckout=True
+        elif self.action == 'truckout_entries':
+            queryset = WeightBridgeEntry.objects.all()
+        # For today_summary action, we need all entries to get today's summary
+        elif self.action == 'today_summary':
+            queryset = WeightBridgeEntry.objects.all()
+        # For other actions that need all entries
+        elif self.action in ['without_deductions', 'today_vehicles', 'vehicle_details']:
+            queryset = WeightBridgeEntry.objects.all()
+        
+        return queryset
     
     @action(detail=True, methods=['get'])
     def deduction(self, request, pk=None):
@@ -68,7 +89,7 @@ class WeightBridgeEntryViewSet(viewsets.ModelViewSet):
     def without_deductions(self, request):
         """Get weight bridge entries that don't have deductions yet."""
         entries_with_deductions = WeightBridgeDeduction.objects.values_list('weight_entry_id', flat=True)
-        queryset = self.queryset.exclude(weight_entry_id__in=entries_with_deductions)
+        queryset = self.get_queryset().exclude(weight_entry_id__in=entries_with_deductions)
         
         page = self.paginate_queryset(queryset)
         if page is not None:
@@ -84,7 +105,7 @@ class WeightBridgeEntryViewSet(viewsets.ModelViewSet):
         today = timezone.now().date()
         
         # Get all vehicle numbers from today's entries
-        today_vehicles = self.queryset.filter(
+        today_vehicles = self.get_queryset().filter(
             entry_time__date=today
         ).values_list('vehicle_no', flat=True).distinct()
         
@@ -106,7 +127,7 @@ class WeightBridgeEntryViewSet(viewsets.ModelViewSet):
             )
         
         # Get all entries for this vehicle number
-        vehicle_entries = self.queryset.filter(vehicle_no=vehicle_no).order_by('-entry_time')
+        vehicle_entries = self.get_queryset().filter(vehicle_no=vehicle_no).order_by('-entry_time')
         
         if not vehicle_entries.exists():
             return Response(
@@ -135,7 +156,6 @@ class WeightBridgeEntryViewSet(viewsets.ModelViewSet):
                 'total_amount': float(entry.total_amt),
                 'po_no': entry.po_no,
                 'bill_no': entry.bill_no,
-                'bill_amount': float(entry.bill_amount),
                 'entry_time': entry.entry_time.isoformat(),
                 'created_at': entry.created_at.isoformat()
             }
@@ -166,10 +186,97 @@ class WeightBridgeEntryViewSet(viewsets.ModelViewSet):
         })
     
     @action(detail=False, methods=['get'])
+    def qa_panel(self, request):
+        """Get weight bridge entries for QA panel (truckout=True and qa_status=False)."""
+        # Get entries that are trucked out but haven't passed QA yet
+        qa_entries = WeightBridgeEntry.objects.filter(
+            truckout=True,
+            qa_status=False
+        ).select_related('supplier').order_by('-entry_time')
+        
+        # Apply filters if provided
+        vehicle_no = request.query_params.get('vehicle_no')
+        if vehicle_no:
+            qa_entries = qa_entries.filter(vehicle_no__icontains=vehicle_no)
+        
+        supplier_id = request.query_params.get('supplier')
+        if supplier_id:
+            qa_entries = qa_entries.filter(supplier_id=supplier_id)
+        
+        date_from = request.query_params.get('date_from')
+        if date_from:
+            try:
+                date_from = datetime.strptime(date_from, '%Y-%m-%d').date()
+                qa_entries = qa_entries.filter(entry_time__date__gte=date_from)
+            except ValueError:
+                return Response(
+                    {"error": "Invalid date_from format. Use YYYY-MM-DD"},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+        
+        date_to = request.query_params.get('date_to')
+        if date_to:
+            try:
+                date_to = datetime.strptime(date_to, '%Y-%m-%d').date()
+                qa_entries = qa_entries.filter(entry_time__date__lte=date_to)
+            except ValueError:
+                return Response(
+                    {"error": "Invalid date_to format. Use YYYY-MM-DD"},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+        
+        # Paginate results
+        page = self.paginate_queryset(qa_entries)
+        if page is not None:
+            serializer = self.get_serializer(page, many=True)
+            return self.get_paginated_response(serializer.data)
+        
+        serializer = self.get_serializer(qa_entries, many=True)
+        return Response(serializer.data)
+
+    @action(detail=True, methods=['patch'])
+    def update_qa_status(self, request, pk=None):
+        """Update QA status for a weight bridge entry."""
+        try:
+            entry = self.get_object()
+            qa_status = request.data.get('qa_status')
+            
+            if qa_status is None:
+                return Response(
+                    {"error": "qa_status field is required"},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+            
+            if not isinstance(qa_status, bool):
+                return Response(
+                    {"error": "qa_status must be a boolean value"},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+            
+            # Only allow updating QA status for entries that are trucked out
+            if not entry.truckout:
+                return Response(
+                    {"error": "QA status can only be updated for trucked out entries"},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+            
+            entry.qa_status = qa_status
+            entry.save()
+            
+            serializer = self.get_serializer(entry)
+            return Response(serializer.data)
+            
+        except Exception as e:
+            return Response(
+                {"error": f"Failed to update QA status: {str(e)}"},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+
+    @action(detail=False, methods=['get'])
     def truckout_entries(self, request):
         """Get all weight bridge entries where trucks have left (truckout=True)."""
         # Get all entries where truckout=True
-        truckout_entries = self.queryset.filter(
+        truckout_entries = self.get_queryset().filter(
             truckout=True
         ).select_related('supplier').order_by('-entry_time')
         
@@ -229,7 +336,6 @@ class WeightBridgeEntryViewSet(viewsets.ModelViewSet):
                     'total_amount': float(entry.total_amt),
                     'po_no': entry.po_no,
                     'bill_no': entry.bill_no,
-                    'bill_amount': float(entry.bill_amount),
                     'created_at': entry.created_at.isoformat(),
                 }
                 
@@ -272,7 +378,7 @@ class WeightBridgeEntryViewSet(viewsets.ModelViewSet):
                 'total_amount': float(entry.total_amt),
                 'po_no': entry.po_no,
                 'bill_no': entry.bill_no,
-                'bill_amount': float(entry.bill_amount),
+                
                 'created_at': entry.created_at.isoformat(),
             }
             
@@ -301,7 +407,7 @@ class WeightBridgeEntryViewSet(viewsets.ModelViewSet):
         today = timezone.now().date()
         
         # Get all today's entries
-        today_entries = self.queryset.filter(
+        today_entries = self.get_queryset().filter(
             entry_time__date=today
         ).select_related('supplier').order_by('-entry_time')
         
@@ -329,7 +435,7 @@ class WeightBridgeEntryViewSet(viewsets.ModelViewSet):
                 'total_amount': float(entry.total_amt),
                 'po_no': entry.po_no,
                 'bill_no': entry.bill_no,
-                'bill_amount': float(entry.bill_amount),
+                
                 'entry_time': entry.entry_time.strftime('%Y-%m-%d %H:%M:%S'),
                 'weight_entry_id': str(entry.weight_entry_id)
             }
@@ -362,7 +468,7 @@ class WeightBridgeEntryViewSet(viewsets.ModelViewSet):
         
         try:
             # Get the most recent entry for this vehicle that is not marked as out
-            weight_entry = self.queryset.filter(
+            weight_entry = self.get_queryset().filter(
                 vehicle_no=vehicle_no,
                 truckout=False
             ).order_by('-entry_time').first()
@@ -436,7 +542,7 @@ class DeductionConfigViewSet(viewsets.ModelViewSet):
     @action(detail=False, methods=['get'])
     def active(self, request):
         """Get only active deduction configurations."""
-        queryset = self.queryset.filter(is_active=True)
+        queryset = self.get_queryset().filter(is_active=True)
         serializer = self.get_serializer(queryset, many=True)
         return Response(serializer.data)
     
@@ -455,9 +561,9 @@ class DeductionConfigViewSet(viewsets.ModelViewSet):
         broker = request.query_params.get('broker')
         
         if broker:
-            queryset = self.queryset.filter(broker=broker)
+            queryset = self.get_queryset().filter(broker=broker)
         else:
-            queryset = self.queryset
+            queryset = self.get_queryset()
         
         broker_summary = queryset.values('broker').annotate(
             config_count=Count('config_id'),
@@ -651,7 +757,7 @@ class WeightBridgeDeductionViewSet(viewsets.ModelViewSet):
         start_date = request.query_params.get('start_date')
         end_date = request.query_params.get('end_date')
         
-        queryset = self.queryset
+        queryset = self.get_queryset()
         
         if start_date:
             try:
@@ -694,9 +800,9 @@ class WeightBridgeDeductionViewSet(viewsets.ModelViewSet):
         supplier_id = request.query_params.get('supplier_id')
         
         if supplier_id:
-            queryset = self.queryset.filter(weight_entry__supplier_id=supplier_id)
+            queryset = self.get_queryset().filter(weight_entry__supplier_id=supplier_id)
         else:
-            queryset = self.queryset
+            queryset = self.get_queryset()
         
         # Group by supplier
         supplier_summary = queryset.values(
@@ -718,9 +824,9 @@ class WeightBridgeDeductionViewSet(viewsets.ModelViewSet):
         op_inop = request.query_params.get('op_inop')
         
         if op_inop:
-            queryset = self.queryset.filter(op_inop=op_inop)
+            queryset = self.get_queryset().filter(op_inop=op_inop)
         else:
-            queryset = self.queryset
+            queryset = self.get_queryset()
         
         # Group by op_inop
         op_inop_summary = queryset.values('op_inop').annotate(
@@ -756,7 +862,7 @@ class WeightBridgeDeductionViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_400_BAD_REQUEST
             )
         
-        queryset = self.queryset.filter(
+        queryset = self.get_queryset().filter(
             created_at__date__range=[start_date, end_date]
         )
         
@@ -902,7 +1008,7 @@ class WeightBridgeDeductionViewSet(viewsets.ModelViewSet):
         #         status=status.HTTP_403_FORBIDDEN
         #     )
         
-        queryset = self.queryset.select_related('weight_entry__supplier').prefetch_related(
+        queryset = self.get_queryset().select_related('weight_entry__supplier').prefetch_related(
             'protein_deductions', 'moisture_deductions', 'bardana_deductions', 'extra_deductions'
         )
         

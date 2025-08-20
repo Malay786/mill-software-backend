@@ -695,7 +695,7 @@ Authorization: Bearer <access_token>
       "total_amount": 100000.00,
       "po_no": "PO-2024-0001",
       "bill_no": "BILL001",
-      "bill_amount": 100000.00,
+      
       "created_at": "2024-01-15T10:30:00Z",
       "deduction": {
         "deduction_id": "550e8400-e29b-41d4-a716-446655440003",
@@ -724,7 +724,7 @@ Authorization: Bearer <access_token>
       "total_amount": 144000.00,
       "po_no": "PO-2024-0002",
       "bill_no": "BILL002",
-      "bill_amount": 144000.00,
+      
       "created_at": "2024-01-15T11:45:00Z",
       "deduction": null
     },
@@ -781,7 +781,7 @@ Authorization: Bearer <access_token>
 - **`total_amount`**: Total amount
 - **`po_no`**: Purchase order number (can be null)
 - **`bill_no`**: Bill/invoice number (can be null)
-- **`bill_amount`**: Bill amount (can be 0.00)
+Removed: bill_amount
 
 ### **Supplier Information:**
 - **`supplier_id`**: Unique supplier identifier
@@ -797,6 +797,105 @@ Authorization: Bearer <access_token>
 - **`deduction`**: Can be `null` if no deduction record exists
 
 **Note:** This endpoint returns only entries where `truckout=True` (trucks that have completed delivery and left the premises).
+
+##### Get QA Panel Entries
+```http
+GET /api/v1/weight-bridge/entries/qa_panel/
+Authorization: Bearer <access_token>
+```
+
+**Description:** Get weight bridge entries that are ready for QA review (truckout=True and qa_status=False).
+
+**Query Parameters:**
+- `vehicle_no`: Filter by vehicle number (partial match)
+- `supplier`: Filter by supplier ID
+- `date_from`: Filter from date (YYYY-MM-DD format)
+- `date_to`: Filter to date (YYYY-MM-DD format)
+- `page`: Page number for pagination
+
+**Response:**
+```json
+{
+  "count": 2,
+  "next": null,
+  "previous": null,
+  "results": [
+    {
+      "weight_entry_id": "550e8400-e29b-41d4-a716-446655440001",
+      "vehicle_no": "MH12AB1234",
+      "gross_weight": 15000.50,
+      "tare_weight": 5000.00,
+      "net_weight": 10000.50,
+      "bill_weight": 10000.50,
+      "supplier": {
+        "supplier_id": "550e8400-e29b-41d4-a716-446655440002",
+        "name": "ABC Suppliers Pvt Ltd",
+        "license_no": "LIC123456",
+        "gst_no": "GST123456789"
+      },
+      "entry_time": "2024-01-15T10:30:00Z",
+      "truckout_time": "2024-01-15T14:30:00Z",
+      "bag_quantity": 100,
+      "rate": 1000.00,
+      "total_amount": 100000.00,
+      "po_no": "PO-2024-0001",
+      "bill_no": "BILL001",
+      "truckout": true,
+      "qa_status": false,
+      "created_at": "2024-01-15T10:30:00Z"
+    }
+  ]
+}
+```
+
+##### Update QA Status
+```http
+PATCH /api/v1/weight-bridge/entries/{entry_id}/update_qa_status/
+Authorization: Bearer <access_token>
+Content-Type: application/json
+
+{
+  "qa_status": true
+}
+```
+
+**Description:** Update the QA status for a weight bridge entry. Only works for entries where truckout=True.
+
+**Request Body:**
+- `qa_status` (boolean, required): New QA status (true for passed, false for failed)
+
+**Response:**
+```json
+{
+  "weight_entry_id": "550e8400-e29b-41d4-a716-446655440001",
+  "vehicle_no": "MH12AB1234",
+  "gross_weight": 15000.50,
+  "tare_weight": 5000.00,
+  "net_weight": 10000.50,
+  "bill_weight": 10000.50,
+  "supplier": {
+    "supplier_id": "550e8400-e29b-41d4-a716-446655440002",
+    "name": "ABC Suppliers Pvt Ltd",
+    "license_no": "LIC123456",
+    "gst_no": "GST123456789"
+  },
+  "entry_time": "2024-01-15T10:30:00Z",
+  "truckout_time": "2024-01-15T14:30:00Z",
+  "bag_quantity": 100,
+  "rate": 1000.00,
+  "total_amount": 100000.00,
+  "po_no": "PO-2024-0001",
+  "bill_no": "BILL001",
+  "truckout": true,
+  "qa_status": true,
+  "created_at": "2024-01-15T10:30:00Z"
+}
+```
+
+**Error Responses:**
+- `400 Bad Request`: If qa_status is not provided or not a boolean
+- `400 Bad Request`: If trying to update QA status for an entry that is not trucked out
+- `500 Internal Server Error`: If there's an error updating the entry
 
 **Query Parameters:**
 - `vehicle_no`: Vehicle number (required)

@@ -38,7 +38,7 @@ def test_weight_bridge_creation():
         "po_no": "PO-2024-0001",
         "bill_weight": 10000.00,
         "bill_no": "BILL-2024-001",
-        "bill_amount": 100000.00
+        
     }
     
     try:

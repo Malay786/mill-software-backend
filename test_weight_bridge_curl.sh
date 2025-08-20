@@ -51,7 +51,7 @@ ENTRY_DATA='{
     "po_no": "PO-2024-0001",
     "bill_weight": 10000.00,
     "bill_no": "BILL-2024-001",
-    "bill_amount": 100000.00
+    
 }'
 
 echo "Creating entry with data:"

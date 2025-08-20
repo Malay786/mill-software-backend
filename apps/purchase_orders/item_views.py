@@ -349,6 +349,98 @@ class OrderItemViewSet(viewsets.ModelViewSet):
             'success': True,
             'data': serializer.data
         })
+
+    @action(detail=False, methods=['get'], url_path='grouped-by-po')
+    def grouped_by_po(self, request):
+        """Get order items grouped by purchase order with complete PO details."""
+        from django.db.models import Sum, Count
+        
+        # Get all order items with related data
+        queryset = self.get_queryset().select_related(
+            'po', 'po__supplier', 'product'
+        )
+        
+        # Apply filters if provided
+        supplier_id = request.query_params.get('supplier')
+        if supplier_id:
+            queryset = queryset.filter(po__supplier__supplier_id=supplier_id)
+        
+        status = request.query_params.get('status')
+        if status:
+            queryset = queryset.filter(po__status=status)
+        
+        date_from = request.query_params.get('date_from')
+        if date_from:
+            queryset = queryset.filter(po__po_date__gte=date_from)
+        
+        date_to = request.query_params.get('date_to')
+        if date_to:
+            queryset = queryset.filter(po__po_date__lte=date_to)
+        
+        # Group by PO and aggregate data
+        grouped_data = []
+        po_groups = {}
+        
+        for item in queryset:
+            po_no = item.po.po_no
+            if po_no not in po_groups:
+                po_groups[po_no] = {
+                    'po_id': item.po.po_id,
+                    'po_no': po_no,
+                    'po_date': item.po.po_date,
+                    'delivery_date': item.po.delivery_date,
+                    'status': item.po.status,
+                    'supplier': {
+                        'supplier_id': item.po.supplier.supplier_id,
+                        'name': item.po.supplier.name,
+                        'license_no': item.po.supplier.license_no,
+                        'gst_no': item.po.supplier.gst_no,
+                    },
+                    'total_quantity': 0,  # Will be calculated from items
+                    'total_amount': 0,    # Will be calculated from items
+                    'created_at': item.po.created_at,
+                    'updated_at': item.po.updated_at,
+                    'items': []
+                }
+            
+            # Add item to the PO group
+            po_groups[po_no]['items'].append({
+                'order_item_id': item.order_item_id,
+                'product': {
+                    'product_id': item.product.product_id,
+                    'name': item.product.name,
+                    'hsn_code': item.product.hsn_code,
+                },
+                'quantity': item.quantity,
+                'rate': item.rate,
+                'total_value': item.total_value,
+                'created_at': item.created_at,
+                'updated_at': item.updated_at,
+            })
+        
+        # Calculate totals for each PO group
+        for po_group in po_groups.values():
+            total_quantity = sum(item['quantity'] for item in po_group['items'])
+            total_amount = sum(item['total_value'] for item in po_group['items'])
+            po_group['total_quantity'] = total_quantity
+            po_group['total_amount'] = total_amount
+        
+        # Convert to list and sort by PO date
+        grouped_data = list(po_groups.values())
+        grouped_data.sort(key=lambda x: x['po_date'], reverse=True)
+        
+        # Pagination
+        page = self.paginate_queryset(grouped_data)
+        if page is not None:
+            return self.get_paginated_response({
+                'success': True,
+                'data': page
+            })
+        
+        return Response({
+            'success': True,
+            'data': grouped_data
+        })
     
     def _recalculate_po_totals(self, purchase_order):
         """Recalculate purchase order totals based on order items."""

@@ -265,3 +265,4 @@ class Command(BaseCommand):
             self.stdout.write("\nCleaning up test data...")
             WeightBridgeEntry.objects.filter(weight_entry_id=weight_entry_id).delete()
             self.stdout.write("Test completed!")
+

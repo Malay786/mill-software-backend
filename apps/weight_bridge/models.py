@@ -114,19 +114,17 @@ class WeightBridgeEntry(models.Model):
         db_index=True,
         help_text="Bill/Invoice number for this entry (optional)"
     )
-
-    bill_amount = models.DecimalField(
-        max_digits=10,
-        decimal_places=2,
-        validators=[MinValueValidator(Decimal('0.00'))],
-        default=Decimal('0.00'),
-        help_text="Bill/Invoice amount for this entry (optional)"
-    )
     
     # Truck status
     truckout = models.BooleanField(
         default=False,
         help_text="Whether the truck has left the premises"
+    )
+    
+    # QA status
+    qa_status = models.BooleanField(
+        default=False,
+        help_text="Whether this entry has passed QA"
     )
     
     # Timestamps
@@ -182,11 +180,8 @@ class PartialOrder(models.Model):
         help_text="Purchase Order number"
     )
 
-    weight_entry = models.OneToOneField(
-        WeightBridgeEntry,
-        on_delete=models.CASCADE,
-        related_name='partial_order_record',
-        help_text="Associated weight bridge entry"
+    weight_entry_id = models.UUIDField(
+        help_text="Associated weight bridge entry ID"
     )
 
     order_weight = models.DecimalField(
@@ -526,7 +521,7 @@ class ProteinDeduction(models.Model):
         db_table = 'protein_deductions'
         verbose_name = 'Protein Deduction'
         verbose_name_plural = 'Protein Deductions'
-        # Removed unique constraint to allow multiple entries with same stack_no
+        unique_together = []
     
     def __str__(self):
         return f"Protein Stack {self.stack_no} - {self.protein_percentage}% - {self.deduction_percentage}%"
@@ -582,7 +577,7 @@ class MoistureDeduction(models.Model):
         db_table = 'moisture_deductions'
         verbose_name = 'Moisture Deduction'
         verbose_name_plural = 'Moisture Deductions'
-        # Removed unique constraint to allow multiple entries with same stack_no
+        unique_together = []
     
     def __str__(self):
         return f"Moisture Stack {self.stack_no} - {self.moisture_percentage}% - {self.deduction_percentage}%"

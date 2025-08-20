@@ -34,8 +34,8 @@ class WeightBridgeEntrySerializer(serializers.ModelSerializer):
             'rate',
             'po_no',
             'bill_no',
-            'bill_amount',
             'truckout',
+            'qa_status',
             'created_at',
             'updated_at'
         ]
@@ -492,7 +492,6 @@ class AllDeductionsSerializer(serializers.ModelSerializer):
             'rate': float(entry.rate),
             'po_no': entry.po_no,
             'bill_no': entry.bill_no,
-            'bill_amount': float(entry.bill_amount),
             'supplier': {
                 'supplier_id': str(entry.supplier.supplier_id),
                 'name': entry.supplier.name,

@@ -32,7 +32,9 @@ from .serializers import (
     ExtraDeductionSerializer,
     OperatorDeductionSerializer,
     OperatorDeductionInputSerializer,
-    OperatorCreateDeductionSerializer
+    OperatorCreateDeductionSerializer,
+    AdminDeductionUpdateSerializer,
+    AllDeductionsSerializer
 )
 
 
@@ -489,6 +491,10 @@ class WeightBridgeDeductionViewSet(viewsets.ModelViewSet):
             return OperatorDeductionInputSerializer
         elif self.action == 'operator_create':
             return OperatorCreateDeductionSerializer
+        elif self.action == 'admin_update':
+            return AdminDeductionUpdateSerializer
+        elif self.action == 'all_deductions':
+            return AllDeductionsSerializer
         return WeightBridgeDeductionSerializer
     
     @action(detail=True, methods=['get'])
@@ -797,6 +803,152 @@ class WeightBridgeDeductionViewSet(viewsets.ModelViewSet):
             "message": f"Successfully recalculated {updated_count} deductions",
             "updated_count": updated_count
         })
+    
+    @action(detail=True, methods=['patch'])
+    def admin_update(self, request, pk=None):
+        """Admin endpoint to update deduction percentages and operational fields."""
+        from django.db import transaction
+        
+        # Check if user is admin
+        if not hasattr(request.user, 'role') or request.user.role != 'ADMIN':
+            return Response(
+                {"detail": "Only admin users can update deduction percentages"},
+                status=status.HTTP_403_FORBIDDEN
+            )
+        
+        try:
+            deduction = self.get_object()
+            
+            with transaction.atomic():
+                # Update main deduction fields
+                from decimal import Decimal
+                for field in ['op_inop', 'hecto_litre_weight', 'variation', 
+                              'variation_deduction_amount', 'tds_amount', 'cd1_percentage_amount']:
+                    if field in request.data:
+                        value = request.data[field]
+                        # Convert numeric values to Decimal
+                        if field != 'op_inop' and value is not None:
+                            value = Decimal(str(value))
+                        setattr(deduction, field, value)
+                
+                # Update protein deductions percentages
+                if 'protein_deductions' in request.data:
+                    for protein_data in request.data['protein_deductions']:
+                        try:
+                            protein_deduction = ProteinDeduction.objects.get(
+                                id=protein_data['id'],
+                                deduction=deduction
+                            )
+                            protein_deduction.deduction_percentage = Decimal(str(protein_data['deduction_percentage']))
+                            protein_deduction.save()
+                        except (ProteinDeduction.DoesNotExist, KeyError):
+                            continue
+                
+                # Update moisture deductions percentages
+                if 'moisture_deductions' in request.data:
+                    for moisture_data in request.data['moisture_deductions']:
+                        try:
+                            moisture_deduction = MoistureDeduction.objects.get(
+                                id=moisture_data['id'],
+                                deduction=deduction
+                            )
+                            moisture_deduction.deduction_percentage = Decimal(str(moisture_data['deduction_percentage']))
+                            moisture_deduction.save()
+                        except (MoistureDeduction.DoesNotExist, KeyError):
+                            continue
+                
+                # Update extra deductions percentages
+                if 'extra_deductions' in request.data:
+                    for extra_data in request.data['extra_deductions']:
+                        try:
+                            extra_deduction = ExtraDeduction.objects.get(
+                                id=extra_data['id'],
+                                deduction=deduction
+                            )
+                            extra_deduction.deduction_percentage = Decimal(str(extra_data['deduction_percentage']))
+                            extra_deduction.save()
+                        except (ExtraDeduction.DoesNotExist, KeyError):
+                            continue
+                
+                # Recalculate total deduction after updating percentages
+                deduction.calculate_total_deduction()
+                deduction.save()
+            
+            # Return updated deduction details
+            response_serializer = WeightBridgeDeductionSerializer(deduction)
+            return Response({
+                "message": "Deduction updated successfully",
+                "deduction": response_serializer.data
+            })
+                
+        except WeightBridgeDeduction.DoesNotExist:
+            return Response(
+                {"detail": "Deduction not found"},
+                status=status.HTTP_404_NOT_FOUND
+            )
+        except Exception as e:
+            return Response(
+                {"detail": f"Error updating deduction: {str(e)}"},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+    
+    @action(detail=False, methods=['get'])
+    def all_deductions(self, request):
+        """Admin endpoint to view all deduction data with comprehensive details."""
+        # Optional: Add admin check if needed
+        # if not hasattr(request.user, 'role') or request.user.role != 'ADMIN':
+        #     return Response(
+        #         {"detail": "Only admin users can view all deduction data"},
+        #         status=status.HTTP_403_FORBIDDEN
+        #     )
+        
+        queryset = self.queryset.select_related('weight_entry__supplier').prefetch_related(
+            'protein_deductions', 'moisture_deductions', 'bardana_deductions', 'extra_deductions'
+        )
+        
+        # Apply filters from query params
+        vehicle_no = request.query_params.get('vehicle_no')
+        if vehicle_no:
+            queryset = queryset.filter(weight_entry__vehicle_no__icontains=vehicle_no)
+        
+        supplier_id = request.query_params.get('supplier_id')
+        if supplier_id:
+            queryset = queryset.filter(weight_entry__supplier_id=supplier_id)
+        
+        date_from = request.query_params.get('date_from')
+        if date_from:
+            try:
+                date_from = datetime.strptime(date_from, '%Y-%m-%d').date()
+                queryset = queryset.filter(created_at__date__gte=date_from)
+            except ValueError:
+                return Response(
+                    {"error": "Invalid date_from format. Use YYYY-MM-DD"},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+        
+        date_to = request.query_params.get('date_to')
+        if date_to:
+            try:
+                date_to = datetime.strptime(date_to, '%Y-%m-%d').date()
+                queryset = queryset.filter(created_at__date__lte=date_to)
+            except ValueError:
+                return Response(
+                    {"error": "Invalid date_to format. Use YYYY-MM-DD"},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+        
+        op_inop = request.query_params.get('op_inop')
+        if op_inop:
+            queryset = queryset.filter(op_inop=op_inop)
+        
+        # Paginate results
+        page = self.paginate_queryset(queryset)
+        if page is not None:
+            serializer = AllDeductionsSerializer(page, many=True)
+            return self.get_paginated_response(serializer.data)
+        
+        serializer = AllDeductionsSerializer(queryset, many=True)
+        return Response(serializer.data)
 
 
 class ProteinDeductionViewSet(viewsets.ModelViewSet):
@@ -806,9 +958,9 @@ class ProteinDeductionViewSet(viewsets.ModelViewSet):
     serializer_class = ProteinDeductionSerializer
     permission_classes = [IsAuthenticated]
     filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
-    filterset_fields = ['deduction', 'stack_name']
-    search_fields = ['stack_name', 'remark']
-    ordering_fields = ['created_at', 'protein_percentage', 'deduction_amount']
+    filterset_fields = ['deduction', 'stack_no']
+    search_fields = ['remark']
+    ordering_fields = ['created_at', 'protein_percentage', 'deduction_percentage']
     ordering = ['-created_at']
 
 
@@ -819,9 +971,9 @@ class MoistureDeductionViewSet(viewsets.ModelViewSet):
     serializer_class = MoistureDeductionSerializer
     permission_classes = [IsAuthenticated]
     filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
-    filterset_fields = ['deduction', 'stack_name']
-    search_fields = ['stack_name', 'remark']
-    ordering_fields = ['created_at', 'moisture_percentage', 'deduction_amount']
+    filterset_fields = ['deduction', 'stack_no']
+    search_fields = ['remark']
+    ordering_fields = ['created_at', 'moisture_percentage', 'deduction_percentage']
     ordering = ['-created_at']
 
 
@@ -847,5 +999,5 @@ class ExtraDeductionViewSet(viewsets.ModelViewSet):
     filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
     filterset_fields = ['deduction']
     search_fields = ['remark']
-    ordering_fields = ['created_at', 'deduction_amount']
+    ordering_fields = ['created_at', 'deduction_percentage']
     ordering = ['-created_at'] 

@@ -387,3 +387,119 @@ class OperatorCreateDeductionSerializer(serializers.ModelSerializer):
             return value
         except WeightBridgeEntry.DoesNotExist:
             raise serializers.ValidationError("Weight bridge entry not found.")
+
+
+# Admin-specific serializers for updating deduction percentages
+class AdminProteinDeductionUpdateSerializer(serializers.ModelSerializer):
+    """Serializer for admin to update protein deduction percentages."""
+    
+    class Meta:
+        model = ProteinDeduction
+        fields = ['id', 'deduction_percentage']
+        read_only_fields = ['id']
+
+
+class AdminMoistureDeductionUpdateSerializer(serializers.ModelSerializer):
+    """Serializer for admin to update moisture deduction percentages."""
+    
+    class Meta:
+        model = MoistureDeduction
+        fields = ['id', 'deduction_percentage']
+        read_only_fields = ['id']
+
+
+class AdminExtraDeductionUpdateSerializer(serializers.ModelSerializer):
+    """Serializer for admin to update extra deduction percentages."""
+    
+    class Meta:
+        model = ExtraDeduction
+        fields = ['id', 'deduction_percentage']
+        read_only_fields = ['id']
+
+
+class AdminDeductionUpdateSerializer(serializers.ModelSerializer):
+    """Serializer for admin to update deduction percentages and operational fields."""
+    
+    protein_deductions = AdminProteinDeductionUpdateSerializer(many=True, required=False)
+    moisture_deductions = AdminMoistureDeductionUpdateSerializer(many=True, required=False)
+    extra_deductions = AdminExtraDeductionUpdateSerializer(many=True, required=False)
+    
+    class Meta:
+        model = WeightBridgeDeduction
+        fields = [
+            'deduction_id',
+            'op_inop',
+            'hecto_litre_weight',
+            'variation',
+            'variation_deduction_amount',
+            'tds_amount',
+            'cd1_percentage_amount',
+            'protein_deductions',
+            'moisture_deductions',
+            'extra_deductions',
+            'total_deduction_amount',
+            'final_amount'
+        ]
+        read_only_fields = [
+            'deduction_id', 'total_deduction_amount', 'final_amount'
+        ]
+
+
+class AllDeductionsSerializer(serializers.ModelSerializer):
+    """Comprehensive serializer for viewing all deduction data."""
+    
+    weight_entry = serializers.SerializerMethodField()
+    protein_deductions = ProteinDeductionSerializer(many=True, read_only=True)
+    moisture_deductions = MoistureDeductionSerializer(many=True, read_only=True)
+    bardana_deductions = BardanaDeductionSerializer(many=True, read_only=True)
+    extra_deductions = ExtraDeductionSerializer(many=True, read_only=True)
+    
+    class Meta:
+        model = WeightBridgeDeduction
+        fields = [
+            'deduction_id',
+            'weight_entry',
+            'op_inop',
+            'hecto_litre_weight',
+            'dalali_amount',
+            'variation',
+            'variation_deduction_amount',
+            'labour_amount',
+            'tds_amount',
+            'cd1_percentage_amount',
+            'total_deduction_amount',
+            'final_amount',
+            'protein_deductions',
+            'moisture_deductions',
+            'bardana_deductions',
+            'extra_deductions',
+            'created_at',
+            'updated_at'
+        ]
+    
+    def get_weight_entry(self, obj):
+        """Get comprehensive weight entry information."""
+        entry = obj.weight_entry
+        return {
+            'weight_entry_id': str(entry.weight_entry_id),
+            'vehicle_no': entry.vehicle_no,
+            'gross_weight': float(entry.gross_weight),
+            'tare_weight': float(entry.tare_weight),
+            'net_weight': float(entry.net_weight),
+            'bill_weight': float(entry.bill_weight),
+            'total_amt': float(entry.total_amt),
+            'bag_quantity': entry.bag_quantity,
+            'rate': float(entry.rate),
+            'po_no': entry.po_no,
+            'bill_no': entry.bill_no,
+            'bill_amount': float(entry.bill_amount),
+            'supplier': {
+                'supplier_id': str(entry.supplier.supplier_id),
+                'name': entry.supplier.name,
+                'license_no': entry.supplier.license_no,
+                'gst_no': entry.supplier.gst_no
+            },
+            'entry_time': entry.entry_time.isoformat(),
+            'truckout': entry.truckout,
+            'created_at': entry.created_at.isoformat()
+        }

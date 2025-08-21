@@ -10,6 +10,7 @@ from decimal import Decimal
 from django.shortcuts import get_object_or_404
 
 from .models import PurchaseOrder, OrderItem
+from apps.users.models import User
 from .serializers import (
     PurchaseOrderSerializer,
     PurchaseOrderCreateSerializer,
@@ -51,6 +52,18 @@ class PurchaseOrderViewSet(viewsets.ModelViewSet):
     search_fields = ['po_no', 'supplier__name', 'supplier__license_no']  # Search fields
     ordering_fields = ['po_date', 'delivery_date', 'created_at', 'total_amount']  # Ordering fields
     ordering = ['-po_date']  # Default ordering
+    
+    def get_queryset(self):
+        """Filter queryset based on user role."""
+        queryset = super().get_queryset()
+        
+        # Role-based filtering: Brokers can only see their own orders
+        user = self.request.user
+        if user.role == User.UserRole.BROKER:
+            queryset = queryset.filter(created_by=user)
+        # Admin and other roles can see all orders
+        
+        return queryset
     
     def get_serializer_class(self):
         """Return appropriate serializer based on action."""

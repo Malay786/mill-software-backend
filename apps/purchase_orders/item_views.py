@@ -8,6 +8,7 @@ from django.db import transaction
 from decimal import Decimal
 
 from .models import OrderItem, PurchaseOrder
+from apps.users.models import User
 from .item_serializers import (
     OrderItemDetailSerializer,
     OrderItemCreateSerializer,
@@ -357,8 +358,14 @@ class OrderItemViewSet(viewsets.ModelViewSet):
         
         # Get all order items with related data
         queryset = self.get_queryset().select_related(
-            'po', 'po__supplier', 'product'
+            'po', 'po__supplier', 'po__created_by', 'product'
         )
+        
+        # Role-based filtering: Brokers can only see their own orders
+        user = request.user
+        if user.role == User.UserRole.BROKER:
+            queryset = queryset.filter(po__created_by=user)
+        # Admin and other roles can see all orders
         
         # Apply filters if provided
         supplier_id = request.query_params.get('supplier')

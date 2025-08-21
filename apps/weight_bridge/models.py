@@ -162,48 +162,7 @@ class WeightBridgeEntry(models.Model):
         return f"Vehicle {self.vehicle_no} - {self.supplier.name} ({self.entry_time.strftime('%Y-%m-%d %H:%M')})"
 
 
-class PartialOrder(models.Model):
-    """
-    Records partial deliveries against a purchase order number.
-    Created when a weight bridge entry is marked as PARTIAL.
-    """
 
-    id = models.UUIDField(
-        primary_key=True,
-        default=uuid.uuid4,
-        editable=False
-    )
-
-    po_no = models.CharField(
-        max_length=50,
-        db_index=True,
-        help_text="Purchase Order number"
-    )
-
-    weight_entry_id = models.UUIDField(
-        help_text="Associated weight bridge entry ID"
-    )
-
-    order_weight = models.DecimalField(
-        max_digits=10,
-        decimal_places=2,
-        validators=[MinValueValidator(Decimal('0.00'))],
-        help_text="Bill weight of this partial delivery"
-    )
-
-    created_at = models.DateTimeField(auto_now_add=True)
-    updated_at = models.DateTimeField(auto_now=True)
-
-    class Meta:
-        db_table = 'partial_orders'
-        verbose_name = 'Partial Order'
-        verbose_name_plural = 'Partial Orders'
-        indexes = [
-            models.Index(fields=['po_no']),
-        ]
-
-    def __str__(self):
-        return f"Partial PO {self.po_no} - {self.order_weight}"
 
 class DeductionConfig(models.Model):
     """

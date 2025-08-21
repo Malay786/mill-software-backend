@@ -7,6 +7,7 @@ from django.db.models import Q, Sum, Count
 from django.utils import timezone
 from datetime import datetime, timedelta
 from decimal import Decimal
+import logging
 
 from .models import (
     WeightBridgeEntry,
@@ -16,7 +17,6 @@ from .models import (
     MoistureDeduction,
     BardanaDeduction,
     ExtraDeduction,
-    PartialOrder,
 )
 from django.db.models import Sum
 from apps.purchase_orders.models import PurchaseOrder
@@ -36,6 +36,53 @@ from .serializers import (
     AdminDeductionUpdateSerializer,
     AllDeductionsSerializer
 )
+
+logger = logging.getLogger(__name__)
+
+
+def calculate_delivery_type(po_no: str, variance_kg: float = 5.0) -> str:
+    """
+    Calculate delivery type for a purchase order based on cumulative delivered weight.
+    
+    Args:
+        po_no: Purchase order number
+        variance_kg: Fixed variance in kg allowed (default 5 kg)
+    
+    Returns:
+        'FULL' or 'PARTIAL' based on delivered weight vs required weight
+    """
+    try:
+        # Get the purchase order
+        po = PurchaseOrder.objects.filter(po_no=po_no).first()
+        if not po:
+            logger.warning(f"Purchase order {po_no} not found")
+            return 'PARTIAL'
+        
+        # Calculate total delivered weight from all completed deliveries
+        total_delivered = WeightBridgeEntry.objects.filter(
+            po_no=po_no,
+            truckout=True,  # Only count completed deliveries
+            bill_weight__gt=0
+        ).aggregate(
+            total=Sum('bill_weight')
+        )['total'] or Decimal('0.00')
+        
+        # Calculate minimum required weight with fixed variance
+        po_quantity = po.total_quantity or Decimal('0.00')
+        min_required = po_quantity - Decimal(str(variance_kg))
+        
+        logger.info(f"PO {po_no}: Required={po_quantity}, Delivered={total_delivered}, "
+                   f"Min Required={min_required}, Variance={variance_kg} kg")
+        
+        # Determine delivery type
+        if total_delivered >= min_required:
+            return 'FULL'
+        else:
+            return 'PARTIAL'
+            
+    except Exception as e:
+        logger.error(f"Error calculating delivery type for PO {po_no}: {str(e)}")
+        return 'PARTIAL'
 
 
 class WeightBridgeEntryViewSet(viewsets.ModelViewSet):
@@ -484,34 +531,20 @@ class WeightBridgeEntryViewSet(viewsets.ModelViewSet):
             weight_entry.truckout = True
             weight_entry.save()  # This will auto-calculate net_weight
             
-            # Update PurchaseOrder delivery_type and create PartialOrder if applicable
+            # Update PurchaseOrder delivery_type based on cumulative delivered weight
             try:
                 if weight_entry.po_no and weight_entry.bill_weight and weight_entry.bill_weight > 0:
+                    # Calculate delivery type using helper function
+                    delivery_type = calculate_delivery_type(weight_entry.po_no)
+                    
+                    # Update PO delivery type if it has changed
                     po = PurchaseOrder.objects.filter(po_no=weight_entry.po_no).first()
-                    if po:
-                        prior_total = PartialOrder.objects.filter(po_no=weight_entry.po_no).aggregate(
-                            total=Sum('order_weight')
-                        )['total'] or Decimal('0.00')
-                        cumulative_after = prior_total + (weight_entry.bill_weight or Decimal('0.00'))
-                        if cumulative_after < (po.total_quantity or Decimal('0.00')):
-                            # Create PartialOrder record if not already created for this entry
-                            PartialOrder.objects.get_or_create(
-                                weight_entry=weight_entry,
-                                defaults={
-                                    'po_no': weight_entry.po_no,
-                                    'order_weight': weight_entry.bill_weight,
-                                }
-                            )
-                            # Update PO delivery type to PARTIAL
-                            if po.delivery_type != PurchaseOrder.DeliveryType.PARTIAL:
-                                po.delivery_type = PurchaseOrder.DeliveryType.PARTIAL
-                                po.save(update_fields=['delivery_type'])
-                        else:
-                            # Update PO delivery type to FULL
-                            if po.delivery_type != PurchaseOrder.DeliveryType.FULL:
-                                po.delivery_type = PurchaseOrder.DeliveryType.FULL
-                                po.save(update_fields=['delivery_type'])
-            except Exception:
+                    if po and po.delivery_type != delivery_type:
+                        po.delivery_type = delivery_type
+                        po.save(update_fields=['delivery_type'])
+                        logger.info(f"Updated PO {weight_entry.po_no} delivery type to {delivery_type}")
+            except Exception as e:
+                logger.error(f"Error updating delivery type for PO {weight_entry.po_no}: {str(e)}")
                 # Swallow delivery_type computation errors to not block truck_out
                 pass
             
@@ -909,6 +942,78 @@ class WeightBridgeDeductionViewSet(viewsets.ModelViewSet):
             "message": f"Successfully recalculated {updated_count} deductions",
             "updated_count": updated_count
         })
+    
+    @action(detail=False, methods=['post'])
+    def recalculate_delivery_types(self, request):
+        """Recalculate delivery types for all purchase orders based on current delivered weights."""
+        try:
+            # Get all purchase orders that have weight bridge entries
+            pos_with_entries = PurchaseOrder.objects.filter(
+                po_no__in=WeightBridgeEntry.objects.values_list('po_no', flat=True).distinct()
+            ).exclude(po_no__isnull=True)
+            
+            updated_count = 0
+            for po in pos_with_entries:
+                old_delivery_type = po.delivery_type
+                new_delivery_type = calculate_delivery_type(po.po_no)
+                
+                if old_delivery_type != new_delivery_type:
+                    po.delivery_type = new_delivery_type
+                    po.save(update_fields=['delivery_type'])
+                    updated_count += 1
+                    logger.info(f"Updated PO {po.po_no} delivery type from {old_delivery_type} to {new_delivery_type}")
+            
+            return Response({
+                "message": f"Successfully recalculated delivery types for {updated_count} purchase orders",
+                "updated_count": updated_count,
+                "total_processed": len(pos_with_entries)
+            })
+            
+        except Exception as e:
+            logger.error(f"Error recalculating delivery types: {str(e)}")
+            return Response(
+                {"error": f"Failed to recalculate delivery types: {str(e)}"},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+
+    @action(detail=False, methods=['get'])
+    def delivery_summary(self, request):
+        """Get summary of delivery types for purchase orders."""
+        try:
+            # Get delivery type statistics
+            delivery_stats = PurchaseOrder.objects.values('delivery_type').annotate(
+                count=Count('po_id')
+            ).order_by('delivery_type')
+            
+            # Get recent deliveries
+            recent_deliveries = WeightBridgeEntry.objects.filter(
+                truckout=True,
+                po_no__isnull=False
+            ).select_related('supplier').order_by('-updated_at')[:10]
+            
+            recent_data = []
+            for entry in recent_deliveries:
+                delivery_type = calculate_delivery_type(entry.po_no) if entry.po_no else None
+                recent_data.append({
+                    'po_no': entry.po_no,
+                    'vehicle_no': entry.vehicle_no,
+                    'supplier': entry.supplier.name,
+                    'bill_weight': float(entry.bill_weight),
+                    'delivery_type': delivery_type,
+                    'truckout_time': entry.updated_at.isoformat()
+                })
+            
+            return Response({
+                "delivery_statistics": list(delivery_stats),
+                "recent_deliveries": recent_data
+            })
+            
+        except Exception as e:
+            logger.error(f"Error getting delivery summary: {str(e)}")
+            return Response(
+                {"error": f"Failed to get delivery summary: {str(e)}"},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
     
     @action(detail=True, methods=['patch'])
     def admin_update(self, request, pk=None):

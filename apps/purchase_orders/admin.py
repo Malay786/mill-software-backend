@@ -1,5 +1,5 @@
 from django.contrib import admin
-from .models import PurchaseOrder, OrderItem, Deduction
+from .models import PurchaseOrder, OrderItem
 
 
 class OrderItemInline(admin.TabularInline):
@@ -8,10 +8,7 @@ class OrderItemInline(admin.TabularInline):
     readonly_fields = ['order_item_id', 'total_value', 'created_at', 'updated_at']
 
 
-class DeductionInline(admin.StackedInline):
-    model = Deduction
-    extra = 0
-    readonly_fields = ['deduction_id', 'total_deductions', 'created_at', 'updated_at']
+
 
 
 @admin.register(PurchaseOrder)
@@ -21,7 +18,7 @@ class PurchaseOrderAdmin(admin.ModelAdmin):
     search_fields = ['po_no', 'supplier__name']
     readonly_fields = ['po_id', 'created_at', 'updated_at']
     date_hierarchy = 'po_date'
-    inlines = [OrderItemInline, DeductionInline]
+    inlines = [OrderItemInline]
     
     fieldsets = (
         ('Order Information', {
@@ -61,22 +58,4 @@ class OrderItemAdmin(admin.ModelAdmin):
     )
 
 
-@admin.register(Deduction)
-class DeductionAdmin(admin.ModelAdmin):
-    list_display = ['order', 'protein_deduction', 'moisture_deduction', 'total_deductions']
-    list_filter = ['created_at', 'updated_at']
-    search_fields = ['order__po_no']
-    readonly_fields = ['deduction_id', 'total_deductions', 'created_at', 'updated_at']
-    
-    fieldsets = (
-        ('Order Information', {
-            'fields': ('deduction_id', 'order')
-        }),
-        ('Deduction Details', {
-            'fields': ('protein_deduction', 'moisture_deduction', 'hectoliter_deduction', 'bardana_deduction', 'dalali', 'total_deductions')
-        }),
-        ('Timestamps', {
-            'fields': ('created_at', 'updated_at'),
-            'classes': ('collapse',)
-        }),
-    ) 
+ 

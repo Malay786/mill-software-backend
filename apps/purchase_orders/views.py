@@ -9,7 +9,7 @@ from django.utils import timezone
 from decimal import Decimal
 from django.shortcuts import get_object_or_404
 
-from .models import PurchaseOrder, OrderItem, Deduction
+from .models import PurchaseOrder, OrderItem
 from .serializers import (
     PurchaseOrderSerializer,
     PurchaseOrderCreateSerializer,
@@ -18,7 +18,7 @@ from .serializers import (
     PurchaseOrderSummarySerializer,
     OrderItemSerializer,
     OrderItemCreateSerializer,
-    DeductionSerializer,
+
     SupplierNotificationSerializer
 )
 from .invoice_service import PurchaseOrderInvoiceGenerator
@@ -40,8 +40,7 @@ class PurchaseOrderViewSet(viewsets.ModelViewSet):
     """
     
     queryset = PurchaseOrder.objects.select_related('supplier', 'created_by').prefetch_related(
-        Prefetch('order_items', queryset=OrderItem.objects.select_related('product')),
-        'deductions'
+        Prefetch('order_items', queryset=OrderItem.objects.select_related('product'))
     )
     serializer_class = PurchaseOrderSerializer
     permission_classes = [IsAuthenticated]

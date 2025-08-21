@@ -3,7 +3,7 @@ from decimal import Decimal
 from django.db import transaction
 from django.utils import timezone
 
-from .models import PurchaseOrder, OrderItem, Deduction
+from .models import PurchaseOrder, OrderItem
 from apps.suppliers.models import Supplier
 from apps.products.models import Product
 from apps.users.models import User
@@ -64,25 +64,7 @@ class OrderItemCreateSerializer(serializers.ModelSerializer):
         return value
 
 
-class DeductionSerializer(serializers.ModelSerializer):
-    """
-    Serializer for Deduction model.
-    """
-    
-    class Meta:
-        model = Deduction
-        fields = [
-            'deduction_id',
-            'protein_deduction',
-            'moisture_deduction',
-            'hectoliter_deduction',
-            'bardana_deduction',
-            'dalali',
-            'total_deductions',
-            'created_at',
-            'updated_at'
-        ]
-        read_only_fields = ['deduction_id', 'total_deductions', 'created_at', 'updated_at']
+
 
 
 class PurchaseOrderSerializer(serializers.ModelSerializer):
@@ -93,7 +75,6 @@ class PurchaseOrderSerializer(serializers.ModelSerializer):
     supplier_license = serializers.CharField(source='supplier.license_no', read_only=True)
     created_by_name = serializers.CharField(source='created_by.name', read_only=True)
     order_items = OrderItemSerializer(many=True, read_only=True)
-    deductions = DeductionSerializer(read_only=True)
     
     class Meta:
         model = PurchaseOrder
@@ -112,7 +93,6 @@ class PurchaseOrderSerializer(serializers.ModelSerializer):
             'total_quantity',
             'total_amount',
             'order_items',
-            'deductions',
             'created_at',
             'updated_at'
         ]

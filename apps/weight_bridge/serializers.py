@@ -30,6 +30,7 @@ class WeightBridgeEntrySerializer(serializers.ModelSerializer):
             'supplier',
             'supplier_id',
             'entry_time',
+            'bill_amount',
             'total_amt',
             'bag_quantity',
             'rate',
@@ -149,6 +150,7 @@ class DeductionSummarySerializer(serializers.ModelSerializer):
             'weight_entry_id': str(entry.weight_entry_id),
             'vehicle_no': entry.vehicle_no,
             'net_weight': float(entry.net_weight),
+            'bill_amount': float(entry.bill_amount),
             'total_amt': float(entry.total_amt),
             'supplier_name': entry.supplier.name,
             'entry_time': entry.entry_time.isoformat()
@@ -488,6 +490,7 @@ class AllDeductionsSerializer(serializers.ModelSerializer):
             'tare_weight': float(entry.tare_weight),
             'net_weight': float(entry.net_weight),
             'bill_weight': float(entry.bill_weight),
+            'bill_amount': float(entry.bill_amount),
             'total_amt': float(entry.total_amt),
             'bag_quantity': entry.bag_quantity,
             'rate': float(entry.rate),
@@ -503,3 +506,90 @@ class AllDeductionsSerializer(serializers.ModelSerializer):
             'truckout': entry.truckout,
             'created_at': entry.created_at.isoformat()
         }
+
+
+class WeightBridgeEntryWithDeductionSerializer(serializers.ModelSerializer):
+    """Serializer for weight bridge entry with deduction details."""
+    
+    supplier = SupplierSerializer(read_only=True)
+    deduction = serializers.SerializerMethodField()
+    
+    class Meta:
+        model = WeightBridgeEntry
+        fields = [
+            'weight_entry_id',
+            'vehicle_no',
+            'gross_weight',
+            'tare_weight',
+            'net_weight',
+            'bill_weight',
+            'supplier',
+            'entry_time',
+            'bill_amount',
+            'total_amt',
+            'bag_quantity',
+            'rate',
+            'po_no',
+            'bill_no',
+            'truckout',
+            'qa_status',
+            'created_at',
+            'updated_at',
+            'deduction'
+        ]
+    
+    def get_deduction(self, obj):
+        """Get deduction information if available."""
+        try:
+            deduction = obj.deduction
+            return {
+                'deduction_id': str(deduction.deduction_id),
+                'op_inop': deduction.op_inop,
+                'hecto_litre_weight': float(deduction.hecto_litre_weight) if deduction.hecto_litre_weight else None,
+                'dalali_amount': float(deduction.dalali_amount),
+                'variation': float(deduction.variation),
+                'variation_deduction_amount': float(deduction.variation_deduction_amount),
+                'labour_amount': float(deduction.labour_amount),
+                'tds_amount': float(deduction.tds_amount),
+                'cd1_percentage_amount': float(deduction.cd1_percentage_amount),
+                'total_deduction_amount': float(deduction.total_deduction_amount),
+                'final_amount': float(deduction.final_amount),
+                'protein_deductions': ProteinDeductionSerializer(deduction.protein_deductions.all(), many=True).data,
+                'moisture_deductions': MoistureDeductionSerializer(deduction.moisture_deductions.all(), many=True).data,
+                'bardana_deductions': BardanaDeductionSerializer(deduction.bardana_deductions.all(), many=True).data,
+                'extra_deductions': ExtraDeductionSerializer(deduction.extra_deductions.all(), many=True).data,
+                'created_at': deduction.created_at.isoformat(),
+                'updated_at': deduction.updated_at.isoformat()
+            }
+        except WeightBridgeDeduction.DoesNotExist:
+            return None
+
+
+class POComparisonSerializer(serializers.Serializer):
+    """Serializer for PO comparison data."""
+    
+    po_no = serializers.CharField()
+    po_total_quantity = serializers.DecimalField(max_digits=10, decimal_places=2)
+    po_rate = serializers.DecimalField(max_digits=10, decimal_places=2)
+    delivery_type = serializers.CharField()
+    supplier_name = serializers.CharField()
+    po_date = serializers.DateField()
+    total_delivered_weight = serializers.DecimalField(max_digits=10, decimal_places=2)
+    total_delivered_amount = serializers.DecimalField(max_digits=12, decimal_places=2)
+    weight_entries_count = serializers.IntegerField()
+    weight_entries = WeightBridgeEntryWithDeductionSerializer(many=True)
+
+
+class POComparisonSummarySerializer(serializers.Serializer):
+    """Serializer for PO comparison summary data."""
+    
+    po_no = serializers.CharField()
+    po_total_quantity = serializers.DecimalField(max_digits=10, decimal_places=2)
+    po_rate = serializers.DecimalField(max_digits=10, decimal_places=2)
+    delivery_type = serializers.CharField()
+    supplier_name = serializers.CharField()
+    po_date = serializers.DateField()
+    total_delivered_weight = serializers.DecimalField(max_digits=10, decimal_places=2)
+    total_delivered_amount = serializers.DecimalField(max_digits=12, decimal_places=2)
+    weight_entries_count = serializers.IntegerField()
+    completion_percentage = serializers.DecimalField(max_digits=5, decimal_places=2)

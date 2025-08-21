@@ -34,7 +34,10 @@ from .serializers import (
     OperatorDeductionInputSerializer,
     OperatorCreateDeductionSerializer,
     AdminDeductionUpdateSerializer,
-    AllDeductionsSerializer
+    AllDeductionsSerializer,
+    POComparisonSerializer,
+    POComparisonSummarySerializer,
+    WeightBridgeEntryWithDeductionSerializer
 )
 
 logger = logging.getLogger(__name__)
@@ -653,6 +656,133 @@ class WeightBridgeEntryViewSet(viewsets.ModelViewSet):
         except Exception as e:
             return Response(
                 {"detail": f"Error marking truck as out: {str(e)}"},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+
+    @action(detail=False, methods=['get'])
+    def po_comparison(self, request):
+        """Get PO comparison data grouped by purchase order."""
+        try:
+            # Get all weight bridge entries that have a PO number
+            weight_entries = WeightBridgeEntry.objects.filter(
+                po_no__isnull=False
+            ).exclude(po_no='').select_related('supplier')
+            
+            # Check if detailed view is requested
+            include_details = request.query_params.get('include_details', 'false').lower() == 'true'
+            
+            # If detailed view is requested, prefetch deduction data
+            if include_details:
+                weight_entries = weight_entries.prefetch_related(
+                    'deduction__protein_deductions',
+                    'deduction__moisture_deductions',
+                    'deduction__bardana_deductions',
+                    'deduction__extra_deductions'
+                )
+            
+            # Apply filters
+            supplier_id = request.query_params.get('supplier_id')
+            if supplier_id:
+                weight_entries = weight_entries.filter(supplier_id=supplier_id)
+            
+            date_from = request.query_params.get('date_from')
+            if date_from:
+                try:
+                    date_from = datetime.strptime(date_from, '%Y-%m-%d').date()
+                    weight_entries = weight_entries.filter(entry_time__date__gte=date_from)
+                except ValueError:
+                    return Response(
+                        {"error": "Invalid date_from format. Use YYYY-MM-DD"},
+                        status=status.HTTP_400_BAD_REQUEST
+                    )
+            
+            date_to = request.query_params.get('date_to')
+            if date_to:
+                try:
+                    date_to = datetime.strptime(date_to, '%Y-%m-%d').date()
+                    weight_entries = weight_entries.filter(entry_time__date__lte=date_to)
+                except ValueError:
+                    return Response(
+                        {"error": "Invalid date_to format. Use YYYY-MM-DD"},
+                        status=status.HTTP_400_BAD_REQUEST
+                    )
+            
+            # Group by PO number
+            po_groups = {}
+            for entry in weight_entries:
+                po_no = entry.po_no
+                if po_no not in po_groups:
+                    po_groups[po_no] = {
+                        'entries': [],
+                        'total_delivered_weight': Decimal('0.00'),
+                        'total_delivered_amount': Decimal('0.00'),
+                        'po_data': None
+                    }
+                
+                po_groups[po_no]['entries'].append(entry)
+                po_groups[po_no]['total_delivered_weight'] += entry.bill_weight or Decimal('0.00')
+                po_groups[po_no]['total_delivered_amount'] += entry.total_amt or Decimal('0.00')
+            
+            # Get PO data for each group
+            po_numbers = list(po_groups.keys())
+            purchase_orders = PurchaseOrder.objects.filter(po_no__in=po_numbers)
+            
+            # Create response data
+            comparison_data = []
+            for po in purchase_orders:
+                if po.po_no in po_groups:
+                    group = po_groups[po.po_no]
+                    
+                    # Calculate completion percentage
+                    completion_percentage = Decimal('0.00')
+                    if po.total_quantity and po.total_quantity > 0:
+                        completion_percentage = (group['total_delivered_weight'] / po.total_quantity) * 100
+                    
+                    # Get average rate from weight entries (fallback to PO rate if not available)
+                    avg_rate = Decimal('0.00')
+                    if group['entries']:
+                        rates = [entry.rate for entry in group['entries'] if entry.rate and entry.rate > 0]
+                        if rates:
+                            avg_rate = sum(rates) / len(rates)
+                        else:
+                            # Try to get rate from PO order items
+                            order_items = po.order_items.all()
+                            if order_items:
+                                avg_rate = sum(item.rate for item in order_items) / len(order_items)
+                    
+                    comparison_data.append({
+                        'po_no': po.po_no,
+                        'po_total_quantity': po.total_quantity,
+                        'po_rate': avg_rate,
+                        'delivery_type': po.delivery_type or 'PARTIAL',
+                        'supplier_name': po.supplier.name,
+                        'po_date': po.po_date,
+                        'total_delivered_weight': group['total_delivered_weight'],
+                        'total_delivered_amount': group['total_delivered_amount'],
+                        'weight_entries_count': len(group['entries']),
+                        'completion_percentage': completion_percentage,
+                        'weight_entries': group['entries']
+                    })
+            
+            # Sort by PO date (newest first)
+            comparison_data.sort(key=lambda x: x['po_date'], reverse=True)
+            
+            if include_details:
+                serializer = POComparisonSerializer(comparison_data, many=True)
+            else:
+                # Remove weight_entries from summary data
+                summary_data = []
+                for item in comparison_data:
+                    summary_item = {k: v for k, v in item.items() if k != 'weight_entries'}
+                    summary_data.append(summary_item)
+                serializer = POComparisonSummarySerializer(summary_data, many=True)
+            
+            return Response(serializer.data)
+            
+        except Exception as e:
+            logger.error(f"Error in PO comparison: {str(e)}")
+            return Response(
+                {"error": f"Error generating PO comparison: {str(e)}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
 

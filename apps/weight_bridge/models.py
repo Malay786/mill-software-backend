@@ -75,12 +75,20 @@ class WeightBridgeEntry(models.Model):
     )
     
     # Additional fields from schema
+    bill_amount = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        validators=[MinValueValidator(Decimal('0.00'))],
+        default=Decimal('0.00'),
+        help_text="Bill amount for this delivery"
+    )
+    
     total_amt = models.DecimalField(
         max_digits=10,
         decimal_places=2,
         validators=[MinValueValidator(Decimal('0.00'))],
         default=Decimal('0.00'),
-        help_text="Total amount for this delivery"
+        help_text="Total amount for this delivery (manual entry)"
     )
     
     bag_quantity = models.IntegerField(

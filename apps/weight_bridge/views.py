@@ -124,12 +124,108 @@ class WeightBridgeEntryViewSet(viewsets.ModelViewSet):
         try:
             weight_entry = self.get_object()
             deduction = WeightBridgeDeduction.objects.get(weight_entry=weight_entry)
-            serializer = DeductionSummarySerializer(deduction)
+            serializer = AllDeductionsSerializer(deduction)
             return Response(serializer.data)
         except WeightBridgeDeduction.DoesNotExist:
             return Response(
                 {"detail": "No deduction found for this weight entry"},
                 status=status.HTTP_404_NOT_FOUND
+            )
+    
+    @action(detail=True, methods=['patch'])
+    def admin_update_deduction(self, request, pk=None):
+        """Admin endpoint to update deduction percentages using weight entry ID."""
+        from django.db import transaction
+        
+        # Check if user is admin
+        if not hasattr(request.user, 'role') or request.user.role != 'ADMIN':
+            return Response(
+                {"detail": "Only admin users can update deduction percentages"},
+                status=status.HTTP_403_FORBIDDEN
+            )
+        
+        try:
+            weight_entry = self.get_object()
+            
+            # Get the deduction for this weight entry
+            try:
+                deduction = WeightBridgeDeduction.objects.get(weight_entry=weight_entry)
+            except WeightBridgeDeduction.DoesNotExist:
+                return Response(
+                    {"detail": "No deduction found for this weight entry"},
+                    status=status.HTTP_404_NOT_FOUND
+                )
+            
+            with transaction.atomic():
+                # Update main deduction fields
+                from decimal import Decimal
+                for field in ['op_inop', 'hecto_litre_weight', 'variation', 
+                              'variation_deduction_amount', 'tds_amount', 'cd1_percentage_amount']:
+                    if field in request.data:
+                        value = request.data[field]
+                        # Convert numeric values to Decimal
+                        if field != 'op_inop' and value is not None:
+                            value = Decimal(str(value))
+                        setattr(deduction, field, value)
+                
+                # Update protein deductions percentages
+                if 'protein_deductions' in request.data:
+                    for protein_data in request.data['protein_deductions']:
+                        try:
+                            protein_deduction = ProteinDeduction.objects.get(
+                                id=protein_data['id'],
+                                deduction=deduction
+                            )
+                            protein_deduction.deduction_percentage = Decimal(str(protein_data['deduction_percentage']))
+                            protein_deduction.save()
+                        except (ProteinDeduction.DoesNotExist, KeyError):
+                            continue
+                
+                # Update moisture deductions percentages
+                if 'moisture_deductions' in request.data:
+                    for moisture_data in request.data['moisture_deductions']:
+                        try:
+                            moisture_deduction = MoistureDeduction.objects.get(
+                                id=moisture_data['id'],
+                                deduction=deduction
+                            )
+                            moisture_deduction.deduction_percentage = Decimal(str(moisture_data['deduction_percentage']))
+                            moisture_deduction.save()
+                        except (MoistureDeduction.DoesNotExist, KeyError):
+                            continue
+                
+                # Update extra deductions percentages
+                if 'extra_deductions' in request.data:
+                    for extra_data in request.data['extra_deductions']:
+                        try:
+                            extra_deduction = ExtraDeduction.objects.get(
+                                id=extra_data['id'],
+                                deduction=deduction
+                            )
+                            extra_deduction.deduction_percentage = Decimal(str(extra_data['deduction_percentage']))
+                            extra_deduction.save()
+                        except (ExtraDeduction.DoesNotExist, KeyError):
+                            continue
+                
+                # Recalculate total deduction after updating percentages
+                deduction.calculate_total_deduction()
+                deduction.save()
+                
+                # Update QA status to true since admin has completed the QA process
+                weight_entry.qa_status = True
+                weight_entry.save()
+            
+            # Return updated deduction details
+            response_serializer = WeightBridgeDeductionSerializer(deduction)
+            return Response({
+                "message": "Deduction updated successfully",
+                "deduction": response_serializer.data
+            })
+                
+        except Exception as e:
+            return Response(
+                {"detail": f"Error updating deduction: {str(e)}"},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
     @action(detail=False, methods=['get'])

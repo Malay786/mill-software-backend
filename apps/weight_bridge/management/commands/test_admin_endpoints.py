@@ -266,3 +266,4 @@ class Command(BaseCommand):
             WeightBridgeEntry.objects.filter(weight_entry_id=weight_entry_id).delete()
             self.stdout.write("Test completed!")
 
+

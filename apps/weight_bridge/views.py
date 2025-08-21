@@ -622,8 +622,10 @@ class WeightBridgeDeductionViewSet(viewsets.ModelViewSet):
         """Return appropriate serializer class based on action."""
         if self.action == 'create':
             return DeductionCreateSerializer
-        elif self.action in ['list', 'retrieve']:
+        elif self.action == 'list':
             return DeductionSummarySerializer
+        elif self.action == 'retrieve':
+            return AllDeductionsSerializer
         elif self.action == 'operator_view':
             return OperatorDeductionSerializer
         elif self.action == 'operator_set':

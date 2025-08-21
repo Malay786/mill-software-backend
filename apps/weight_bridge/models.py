@@ -456,6 +456,7 @@ class ProteinDeduction(models.Model):
     protein_percentage = models.DecimalField(
         max_digits=5,
         decimal_places=2,
+        default=Decimal('0.00'),
         validators=[MinValueValidator(Decimal('0.00'))],
         help_text="Protein percentage for this stack"
     )
@@ -512,6 +513,7 @@ class MoistureDeduction(models.Model):
     moisture_percentage = models.DecimalField(
         max_digits=5,
         decimal_places=2,
+        default=Decimal('0.00'),
         validators=[MinValueValidator(Decimal('0.00'))],
         help_text="Moisture percentage for this stack"
     )
@@ -640,6 +642,7 @@ class ExtraDeduction(models.Model):
     deduction_percentage = models.DecimalField(
         max_digits=5,
         decimal_places=2,
+        default=Decimal('0.00'),
         validators=[MinValueValidator(Decimal('0.00'))],
         help_text="Deduction percentage for this extra deduction"
     )

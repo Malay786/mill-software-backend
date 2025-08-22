@@ -5,6 +5,7 @@ from django.db import models
 from decimal import Decimal
 
 from .models import (
+    WeightBridgeEntry,
     WeightBridgeDeduction,
     ProteinDeduction,
     MoistureDeduction,
@@ -14,6 +15,46 @@ from .models import (
 )
 from apps.users.models import Broker
 from apps.purchase_orders.models import PurchaseOrder
+
+
+# ==================== WEIGHT BRIDGE ENTRY SIGNALS ====================
+
+@receiver(post_save, sender=WeightBridgeEntry)
+def recalculate_deductions_on_entry_change(sender, instance, created, **kwargs):
+    """
+    Recalculate all WeightBridgeDeduction fields when WeightBridgeEntry changes.
+    This handles changes to:
+    - bill_weight: affects dalali_amount, labour_amount
+    - bill_amount: affects cd1_percentage_amount, tds_amount, bill_extra
+    - total_amt: affects bill_extra
+    - po_no: affects cd1_percentage_amount (broker lookup)
+    - rate: affects total_amt calculation
+    """
+    if not created:  # Only recalculate on updates, not creation
+        with transaction.atomic():
+            # Find the associated WeightBridgeDeduction
+            try:
+                deduction = WeightBridgeDeduction.objects.get(weight_entry=instance)
+                
+                # Recalculate all dependent fields
+                deduction.quality_deduction = deduction.calculate_quality_deduction()
+                deduction.cd1_percentage_amount = deduction.calculate_cd1_amount()
+                deduction.tds_amount = deduction.calculate_tds_amount()
+                deduction.calculate_total_deduction()
+                
+                # Save without triggering signals again
+                WeightBridgeDeduction.objects.filter(pk=deduction.pk).update(
+                    quality_deduction=deduction.quality_deduction,
+                    cd1_percentage_amount=deduction.cd1_percentage_amount,
+                    tds_amount=deduction.tds_amount,
+                    dalali_amount=deduction.dalali_amount,
+                    labour_amount=deduction.labour_amount,
+                    bill_extra=deduction.bill_extra,
+                    total_deduction_amount=deduction.total_deduction_amount
+                )
+            except WeightBridgeDeduction.DoesNotExist:
+                # No deduction exists yet, which is fine
+                pass
 
 
 # ==================== WEIGHT BRIDGE DEDUCTION SIGNALS ====================

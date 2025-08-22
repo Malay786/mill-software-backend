@@ -1,1 +1,1 @@
- 
+default_app_config = 'apps.weight_bridge.apps.WeightBridgeConfig' 

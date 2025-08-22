@@ -487,18 +487,19 @@ class WeightBridgeDeduction(models.Model):
             return Decimal('0.00')
     
     def save(self, *args, **kwargs):
-        """Override save to auto-calculate quality deduction, CD1 amount, TDS amount and total deduction."""
-        # Auto-calculate quality deduction (sum of protein + moisture + extra)
-        self.quality_deduction = self.calculate_quality_deduction()
-        
-        # Auto-calculate CD1 amount
-        self.cd1_percentage_amount = self.calculate_cd1_amount()
-        
-        # Auto-calculate TDS amount
-        self.tds_amount = self.calculate_tds_amount()
-        
-        # Calculate total deduction
-        self.calculate_total_deduction()
+        """Override save to ensure calculations are done on creation."""
+        if self.pk is None:  # Only on creation
+            # Auto-calculate quality deduction (sum of protein + moisture + extra)
+            self.quality_deduction = self.calculate_quality_deduction()
+            
+            # Auto-calculate CD1 amount
+            self.cd1_percentage_amount = self.calculate_cd1_amount()
+            
+            # Auto-calculate TDS amount
+            self.tds_amount = self.calculate_tds_amount()
+            
+            # Calculate total deduction
+            self.calculate_total_deduction()
         
         super().save(*args, **kwargs)
 

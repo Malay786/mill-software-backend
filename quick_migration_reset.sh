@@ -37,3 +37,4 @@ if [[ $REPLY =~ ^[Yy]$ ]]; then
 fi
 
 echo "🎉 Migration reset completed!"
+

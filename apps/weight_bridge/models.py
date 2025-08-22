@@ -356,6 +356,9 @@ class WeightBridgeDeduction(models.Model):
         # Auto-calculate CD1 amount based on broker's percentage
         self.cd1_percentage_amount = self.calculate_cd1_amount()
         
+        # Auto-calculate variation and variation deduction amount
+        self.variation, self.variation_deduction_amount = self.calculate_variation_and_deduction()
+        
         # New formula: quality_deduction + bardana_deduction + dalali_amount + bal_sauda + bill_extra + variation_deduction_amount + labour_amount
         # Note: cd1_percentage_amount is NOT included in total deduction
         total += self.quality_deduction
@@ -485,6 +488,30 @@ class WeightBridgeDeduction(models.Model):
             
         except Exception:
             return Decimal('0.00')
+    
+    def calculate_variation_and_deduction(self):
+        """Calculate variation and variation deduction amount based on bill_weight vs net_weight."""
+        try:
+            # Get bill_weight and net_weight from weight entry
+            bill_weight = self.weight_entry.bill_weight or Decimal('0.00')
+            net_weight = self.weight_entry.net_weight or Decimal('0.00')
+            
+            # Calculate variation: bill_weight - net_weight
+            variation = bill_weight - net_weight
+            
+            # Get PO rate for calculation
+            po_rate = self.weight_entry.get_po_rate()
+            
+            # Calculate variation deduction: if variation > 5, then (variation * po_rate) / 100, else 0
+            if variation > Decimal('5.00'):
+                variation_deduction_amount = (variation * po_rate) / Decimal('100.00')
+            else:
+                variation_deduction_amount = Decimal('0.00')
+            
+            return variation, variation_deduction_amount
+            
+        except Exception:
+            return Decimal('0.00'), Decimal('0.00')
     
     def save(self, *args, **kwargs):
         """Override save to ensure calculations are done on creation."""

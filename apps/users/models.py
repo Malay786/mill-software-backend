@@ -168,7 +168,8 @@ class User(AbstractUser):
             Broker.objects.create(
                 user=self,
                 name=self.name,
-                cd1_percentage=Decimal('0.00')  # Default CD1 percentage
+                cd1_percentage=Decimal('0.00'),  # Default CD1 percentage
+                dalali_factor=Decimal('6.00')    # Default dalali factor
             )
 
 
@@ -202,6 +203,14 @@ class Broker(models.Model):
         default=Decimal('0.00'),
         validators=[MinValueValidator(Decimal('0.00'))],
         help_text="CD1 percentage for this broker"
+    )
+    
+    dalali_factor = models.DecimalField(
+        max_digits=5,
+        decimal_places=2,
+        default=Decimal('6.00'),
+        validators=[MinValueValidator(Decimal('0.00'))],
+        help_text="Dalali factor for this broker (default: 6.00)"
     )
     
     created_at = models.DateTimeField(auto_now_add=True)

@@ -42,18 +42,15 @@ class WeightBridgeEntryAdmin(admin.ModelAdmin):
 
 @admin.register(DeductionConfig)
 class DeductionConfigAdmin(admin.ModelAdmin):
-    list_display = ['bardana_type', 'broker', 'op_inop', 'up_oup', 'dalali_factor', 'is_active']
-    list_filter = ['bardana_type', 'broker', 'op_inop', 'up_oup', 'is_active', 'created_at']
-    search_fields = ['broker', 'bardana_type']
+    list_display = ['config_id', 'labour_factor', 'is_active', 'created_at']
+    list_filter = ['is_active', 'created_at']
+    search_fields = ['config_id']
     readonly_fields = ['config_id', 'created_at', 'updated_at']
-    ordering = ['bardana_type', 'broker']
+    ordering = ['-created_at']
     
     fieldsets = (
         ('Configuration', {
-            'fields': ('config_id', 'bardana_type', 'dalali_factor')
-        }),
-        ('Broker Details', {
-            'fields': ('broker', 'op_inop', 'up_oup')
+            'fields': ('config_id', 'labour_factor')
         }),
         ('Status', {
             'fields': ('is_active',)

@@ -198,33 +198,8 @@ class WeightBridgeEntry(models.Model):
 
 class DeductionConfig(models.Model):
     """
-    Configuration for deductions including bardana, dalali, labour, TDS, and CD1%.
+    Configuration for labour factor used in weight bridge calculations.
     """
-    
-    BARDANA_TYPES = [
-        ('jute', 'Jute'),
-        ('plastic', 'Plastic'),
-    ]
-    
-    BROKER_CHOICES = [
-        ('k', 'K'),
-        ('s', 'S'),
-        ('p', 'P'),
-        ('u', 'U'),
-        ('r', 'R'),
-        ('a', 'A'),
-        ('v', 'V'),
-    ]
-    
-    OP_INOP_CHOICES = [
-        ('op', 'OP'),
-        ('inop', 'INOP'),
-    ]
-    
-    UP_OUP_CHOICES = [
-        ('up', 'UP'),
-        ('oup', 'OUP'),
-    ]
     
     config_id = models.UUIDField(
         primary_key=True,
@@ -232,36 +207,12 @@ class DeductionConfig(models.Model):
         editable=False
     )
     
-    bardana_type = models.CharField(
-        max_length=10,
-        choices=BARDANA_TYPES,
-        help_text="Type of bardana"
-    )
-    
-    dalali_factor = models.DecimalField(
+    labour_factor = models.DecimalField(
         max_digits=5,
         decimal_places=2,
         default=Decimal('6.00'),
         validators=[MinValueValidator(Decimal('0.00'))],
-        help_text="Dalali factor (default: 6)"
-    )
-    
-    broker = models.CharField(
-        max_length=1,
-        choices=BROKER_CHOICES,
-        help_text="Broker type"
-    )
-    
-    op_inop = models.CharField(
-        max_length=4,
-        choices=OP_INOP_CHOICES,
-        help_text="OP/INOP status"
-    )
-    
-    up_oup = models.CharField(
-        max_length=4,
-        choices=UP_OUP_CHOICES,
-        help_text="UP/OUP status"
+        help_text="Labour factor for weight bridge calculations (default: 6.00)"
     )
     
     is_active = models.BooleanField(
@@ -276,10 +227,9 @@ class DeductionConfig(models.Model):
         db_table = 'deduction_configs'
         verbose_name = 'Deduction Configuration'
         verbose_name_plural = 'Deduction Configurations'
-        unique_together = ['bardana_type', 'broker', 'op_inop', 'up_oup']
     
     def __str__(self):
-        return f"{self.get_bardana_type_display()} - {self.broker} - {self.op_inop} - {self.up_oup}"
+        return f"Labour Factor: {self.labour_factor}"
 
 
 class WeightBridgeDeduction(models.Model):
@@ -371,26 +321,34 @@ class WeightBridgeDeduction(models.Model):
         """Calculate total deduction amount from all related deduction types."""
         total = Decimal('0.00')
         
-        # Get dalali_factor from DeductionConfig based on op_inop status
+        # Get labour_factor from DeductionConfig
         try:
-            # For now, use a default factor of 6.00, but this should be enhanced
-            # to get the actual factor from DeductionConfig based on op_inop and other criteria
-            dalali_factor = Decimal('6.00')
-            
-            # TODO: Enhance this to get factor from DeductionConfig
-            # config = DeductionConfig.objects.filter(
-            #     op_inop=self.op_inop,
-            #     is_active=True
-            # ).first()
-            # dalali_factor = config.dalali_factor if config else Decimal('6.00')
-            
+            # Get the active labour factor configuration
+            config = DeductionConfig.objects.filter(is_active=True).order_by('-created_at').first()
+            if config:
+                labour_factor = config.labour_factor
+            else:
+                # Fallback to default factor if no config found
+                labour_factor = Decimal('6.00')
+        except Exception:
+            labour_factor = Decimal('6.00')
+        
+        # Get dalali_factor from broker based on purchase order
+        try:
+            # Get broker from purchase order
+            broker = self.get_broker_from_po()
+            if broker:
+                dalali_factor = broker.dalali_factor
+            else:
+                # Fallback to default factor if no broker found
+                dalali_factor = Decimal('6.00')
         except Exception:
             dalali_factor = Decimal('6.00')
         
-        # Auto-calculate dalali_amount and labour_amount based on dalali_factor and bill_weight
+        # Auto-calculate dalali_amount and labour_amount based on respective factors and bill_weight
         bill_weight = self.weight_entry.bill_weight or Decimal('0.00')
         self.dalali_amount = dalali_factor * bill_weight
-        self.labour_amount = dalali_factor * bill_weight
+        self.labour_amount = labour_factor * bill_weight
         
         # Auto-calculate bill_extra: bill_amount - total_amt
         self.bill_extra = self.calculate_bill_extra()
@@ -814,6 +772,11 @@ class BardanaDeduction(models.Model):
     """
     
     BAG_TYPES = [
+        ('jute', 'Jute'),
+        ('plastic', 'Plastic'),
+    ]
+    
+    QUALITY_CHOICES = [
         ('0', '0'),
         ('2', '2'),
         ('3', '3'),
@@ -821,13 +784,6 @@ class BardanaDeduction(models.Model):
         ('5', '5'),
         ('6', '6'),
         ('7', '7'),
-    ]
-    
-    QUALITY_CHOICES = [
-        ('good', 'Good'),
-        ('average', 'Average'),
-        ('poor', 'Poor'),
-        ('damaged', 'Damaged'),
     ]
     
     id = models.UUIDField(
@@ -851,13 +807,13 @@ class BardanaDeduction(models.Model):
     bag_type = models.CharField(
         max_length=20,
         choices=BAG_TYPES,
-        help_text="Type of bag"
+        help_text="Type of bag (jute or plastic)"
     )
     
     quality = models.CharField(
         max_length=20,
         choices=QUALITY_CHOICES,
-        help_text="Quality of the bags"
+        help_text="Quality value for deduction calculation (0-7)"
     )
     
     remark = models.TextField(
@@ -885,14 +841,14 @@ class BardanaDeduction(models.Model):
         return f"Bardana {self.number_of_bags} {self.get_bag_type_display()} - {self.get_quality_display()} - ₹{self.deduction_amount}"
     
     def calculate_deduction_amount(self):
-        """Auto-calculate deduction amount: number_of_bags * bag_type_value."""
+        """Auto-calculate deduction amount: number_of_bags * quality_value."""
         try:
-            # bag_type is stored as string, convert to integer for calculation
-            bag_type_value = int(self.bag_type)
+            # quality is stored as string, convert to integer for calculation
+            quality_value = int(self.quality)
             
-            # Calculate: number_of_bags * bag_type_value
-            if self.number_of_bags > 0 and bag_type_value > 0:
-                deduction_amount = Decimal(str(self.number_of_bags)) * Decimal(str(bag_type_value))
+            # Calculate: number_of_bags * quality_value
+            if self.number_of_bags > 0 and quality_value >= 0:
+                deduction_amount = Decimal(str(self.number_of_bags)) * Decimal(str(quality_value))
                 return deduction_amount
             else:
                 return Decimal('0.00')

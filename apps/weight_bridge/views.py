@@ -119,7 +119,7 @@ class WeightBridgeEntryViewSet(viewsets.ModelViewSet):
         elif self.action == 'today_summary':
             queryset = WeightBridgeEntry.objects.all()
         # For other actions that need all entries
-        elif self.action in ['without_deductions', 'today_vehicles', 'vehicle_details']:
+        elif self.action in ['without_deductions', 'today_vehicles', 'vehicle_details', 'all_with_deductions_and_po']:
             queryset = WeightBridgeEntry.objects.all()
         
         return queryset
@@ -231,15 +231,8 @@ class WeightBridgeEntryViewSet(viewsets.ModelViewSet):
                         except (ExtraDeduction.DoesNotExist, KeyError):
                             continue
                 
-                # Update main deduction fields
-                deduction.quality_deduction = serializer.validated_data.get('quality_deduction', deduction.quality_deduction)
-                deduction.bardana_deduction = serializer.validated_data.get('bardana_deduction', deduction.bardana_deduction)
-                deduction.bal_sauda = serializer.validated_data.get('bal_sauda', deduction.bal_sauda)
                 # Note: bill_extra is auto-calculated, not manually set
-                
-                # Update op_inop only if user is admin
-                if request.user.role == 'ADMIN':
-                    deduction.op_inop = serializer.validated_data.get('op_inop', deduction.op_inop)
+                # op_inop is already handled in the loop above
                 
                 # Recalculate total deduction after updating percentages
                 deduction.calculate_total_deduction()
@@ -814,6 +807,249 @@ class WeightBridgeEntryViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
+    @action(detail=False, methods=['get'])
+    def all_with_deductions_and_po(self, request):
+        """Get all weight bridge entries with deduction data and purchase order information."""
+        try:
+            # Get all weight bridge entries with related data
+            queryset = WeightBridgeEntry.objects.select_related(
+                'supplier'
+            ).prefetch_related(
+                'deduction__protein_deductions',
+                'deduction__moisture_deductions', 
+                'deduction__bardana_deductions',
+                'deduction__extra_deductions'
+            ).order_by('-entry_time')
+            
+            # Apply filters if provided
+            vehicle_no = request.query_params.get('vehicle_no')
+            if vehicle_no:
+                queryset = queryset.filter(vehicle_no__icontains=vehicle_no)
+            
+            supplier_id = request.query_params.get('supplier_id')
+            if supplier_id:
+                queryset = queryset.filter(supplier_id=supplier_id)
+            
+            po_no = request.query_params.get('po_no')
+            if po_no:
+                queryset = queryset.filter(po_no__icontains=po_no)
+            
+            date_from = request.query_params.get('date_from')
+            if date_from:
+                try:
+                    date_from = datetime.strptime(date_from, '%Y-%m-%d').date()
+                    queryset = queryset.filter(entry_time__date__gte=date_from)
+                except ValueError:
+                    return Response(
+                        {"error": "Invalid date_from format. Use YYYY-MM-DD"},
+                        status=status.HTTP_400_BAD_REQUEST
+                    )
+            
+            date_to = request.query_params.get('date_to')
+            if date_to:
+                try:
+                    date_to = datetime.strptime(date_to, '%Y-%m-%d').date()
+                    queryset = queryset.filter(entry_time__date__lte=date_to)
+                except ValueError:
+                    return Response(
+                        {"error": "Invalid date_to format. Use YYYY-MM-DD"},
+                        status=status.HTTP_400_BAD_REQUEST
+                    )
+            
+            truckout_status = request.query_params.get('truckout')
+            if truckout_status is not None:
+                if truckout_status.lower() == 'true':
+                    queryset = queryset.filter(truckout=True)
+                elif truckout_status.lower() == 'false':
+                    queryset = queryset.filter(truckout=False)
+            
+            qa_status = request.query_params.get('qa_status')
+            if qa_status is not None:
+                if qa_status.lower() == 'true':
+                    queryset = queryset.filter(qa_status=True)
+                elif qa_status.lower() == 'false':
+                    queryset = queryset.filter(qa_status=False)
+            
+            # Get unique PO numbers from the queryset
+            po_numbers = list(queryset.values_list('po_no', flat=True).distinct())
+            po_numbers = [po for po in po_numbers if po]  # Remove None/empty values
+            
+            # Get purchase order data
+            purchase_orders = {}
+            if po_numbers:
+                pos = PurchaseOrder.objects.filter(po_no__in=po_numbers).select_related('supplier', 'created_by')
+                for po in pos:
+                    # Get broker name from created_by user if they are a broker
+                    broker_name = None
+                    if po.created_by and po.created_by.role == 'BROKER':
+                        broker_name = po.created_by.name
+                    
+                    purchase_orders[po.po_no] = {
+                        'po_id': str(po.po_id),
+                        'po_no': po.po_no,
+                        'po_date': po.po_date.isoformat() if po.po_date else None,
+                        'delivery_date': po.delivery_date.isoformat() if po.delivery_date else None,
+                        'status': po.status,
+                        'delivery_type': po.delivery_type,
+                        'total_quantity': float(po.total_quantity) if po.total_quantity else 0.0,
+                        'total_amount': float(po.total_amount) if po.total_amount else 0.0,
+                        'supplier_name': po.supplier.name if po.supplier else None,
+                        'created_by': po.created_by.username if po.created_by else None,
+                        'broker_name': broker_name,
+                        'order_items': []
+                    }
+                    
+                    # Get order items for rate calculation
+                    order_items = po.order_items.select_related('product').all()
+                    for item in order_items:
+                        purchase_orders[po.po_no]['order_items'].append({
+                            'product_name': item.product.name if item.product else None,
+                            'quantity': float(item.quantity) if item.quantity else 0.0,
+                            'rate': float(item.rate) if item.rate else 0.0,
+                            'total_value': float(item.total_value) if item.total_value else 0.0
+                        })
+            
+            # Prepare response data
+            entries_data = []
+            for entry in queryset:
+                # Get PO rate from order items or fallback to entry rate
+                po_rate = entry.rate  # Default fallback
+                if entry.po_no and entry.po_no in purchase_orders:
+                    po_data = purchase_orders[entry.po_no]
+                    # Get rate from first order item
+                    if po_data['order_items']:
+                        po_rate = po_data['order_items'][0]['rate']
+                
+                entry_data = {
+                    'weight_entry_id': str(entry.weight_entry_id),
+                    'vehicle_no': entry.vehicle_no,
+                    'gross_weight': float(entry.gross_weight),
+                    'tare_weight': float(entry.tare_weight),
+                    'net_weight': float(entry.net_weight),
+                    'bill_weight': float(entry.bill_weight),
+                    'bill_amount': float(entry.bill_amount),
+                    'total_amt': float(entry.total_amt),
+                    'bag_quantity': entry.bag_quantity,
+                    'rate': float(entry.rate),
+                    'po_no': entry.po_no,
+                    'bill_no': entry.bill_no,
+                    'truckout': entry.truckout,
+                    'qa_status': entry.qa_status,
+                    'entry_time': entry.entry_time.isoformat(),
+                    'created_at': entry.created_at.isoformat(),
+                    'updated_at': entry.updated_at.isoformat(),
+                    'supplier': {
+                        'supplier_id': str(entry.supplier.supplier_id),
+                        'name': entry.supplier.name,
+                        'license_no': entry.supplier.license_no,
+                        'gst_no': entry.supplier.gst_no,
+                        'mandi_samiti_name': entry.supplier.mandi_samiti_name or '',
+                    },
+                    'purchase_order': purchase_orders.get(entry.po_no, None),
+                    'po_rate': float(po_rate),
+                    'deduction': None
+                }
+                
+                # Get deduction data if available
+                try:
+                    deduction = entry.deduction
+                    if deduction:
+                        deduction_data = {
+                            'deduction_id': str(deduction.deduction_id),
+                            'op_inop': deduction.op_inop,
+                            'hecto_litre_weight': float(deduction.hecto_litre_weight) if deduction.hecto_litre_weight else None,
+                            'dalali_amount': float(deduction.dalali_amount),
+                            'variation': float(deduction.variation),
+                            'variation_deduction_amount': float(deduction.variation_deduction_amount),
+                            'labour_amount': float(deduction.labour_amount),
+                            'tds_amount': float(deduction.tds_amount),
+                            'cd1_percentage_amount': float(deduction.cd1_percentage_amount),
+                            'quality_deduction': float(deduction.quality_deduction),
+                            'bardana_deduction': float(deduction.bardana_deduction),
+                            'bal_sauda': float(deduction.bal_sauda),
+                            'bill_extra': float(deduction.bill_extra),
+                            'total_deduction_amount': float(deduction.total_deduction_amount),
+                            'created_at': deduction.created_at.isoformat(),
+                            'updated_at': deduction.updated_at.isoformat(),
+                            'protein_deductions': [],
+                            'moisture_deductions': [],
+                            'bardana_deductions': [],
+                            'extra_deductions': []
+                        }
+                        
+                        # Add protein deductions
+                        for protein in deduction.protein_deductions.all():
+                            deduction_data['protein_deductions'].append({
+                                'id': str(protein.id),
+                                'stack_no': protein.stack_no,
+                                'protein_percentage': float(protein.protein_percentage),
+                                'deduction_percentage': float(protein.deduction_percentage),
+                                'no_of_bags': protein.no_of_bags,
+                                'deduction_amount': float(protein.deduction_amount),
+                                'remark': protein.remark,
+                                'created_at': protein.created_at.isoformat()
+                            })
+                        
+                        # Add moisture deductions
+                        for moisture in deduction.moisture_deductions.all():
+                            deduction_data['moisture_deductions'].append({
+                                'id': str(moisture.id),
+                                'stack_no': moisture.stack_no,
+                                'moisture_percentage': float(moisture.moisture_percentage),
+                                'deduction_percentage': float(moisture.deduction_percentage),
+                                'no_of_bags': moisture.no_of_bags,
+                                'deduction_amount': float(moisture.deduction_amount),
+                                'remark': moisture.remark,
+                                'created_at': moisture.created_at.isoformat()
+                            })
+                        
+                        # Add bardana deductions
+                        for bardana in deduction.bardana_deductions.all():
+                            deduction_data['bardana_deductions'].append({
+                                'id': str(bardana.id),
+                                'number_of_bags': bardana.number_of_bags,
+                                'bag_type': bardana.bag_type,
+                                'quality': bardana.quality,
+                                'deduction_amount': float(bardana.deduction_amount),
+                                'remark': bardana.remark,
+                                'created_at': bardana.created_at.isoformat()
+                            })
+                        
+                        # Add extra deductions
+                        for extra in deduction.extra_deductions.all():
+                            deduction_data['extra_deductions'].append({
+                                'id': str(extra.id),
+                                'remark': extra.remark,
+                                'deduction_percentage': float(extra.deduction_percentage),
+                                'no_of_bags': extra.no_of_bags,
+                                'deduction_amount': float(extra.deduction_amount),
+                                'created_at': extra.created_at.isoformat()
+                            })
+                        
+                        entry_data['deduction'] = deduction_data
+                        
+                except WeightBridgeDeduction.DoesNotExist:
+                    entry_data['deduction'] = None
+                
+                entries_data.append(entry_data)
+            
+            # Paginate results
+            page = self.paginate_queryset(entries_data)
+            if page is not None:
+                return self.get_paginated_response(page)
+            
+            return Response({
+                'count': len(entries_data),
+                'results': entries_data
+            })
+            
+        except Exception as e:
+            logger.error(f"Error in all_with_deductions_and_po: {str(e)}")
+            return Response(
+                {"error": f"Error retrieving data: {str(e)}"},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+
 
 class DeductionConfigViewSet(viewsets.ModelViewSet):
     """ViewSet for deduction configuration."""
@@ -822,9 +1058,9 @@ class DeductionConfigViewSet(viewsets.ModelViewSet):
     serializer_class = DeductionConfigSerializer
     permission_classes = [IsAuthenticated]
     filter_backends = [DjangoFilterBackend, filters.OrderingFilter]
-    filterset_fields = ['bardana_type', 'broker', 'op_inop', 'up_oup', 'is_active']
-    ordering_fields = ['bardana_type', 'broker', 'dalali_factor']
-    ordering = ['bardana_type', 'broker']
+    filterset_fields = ['is_active']
+    ordering_fields = ['labour_factor', 'created_at']
+    ordering = ['-created_at']
     
     @action(detail=False, methods=['get'])
     def active(self, request):
@@ -843,21 +1079,18 @@ class DeductionConfigViewSet(viewsets.ModelViewSet):
         return Response(serializer.data)
     
     @action(detail=False, methods=['get'])
-    def by_broker(self, request):
-        """Get configurations grouped by broker."""
-        broker = request.query_params.get('broker')
+    def summary(self, request):
+        """Get summary of deduction configurations."""
+        queryset = self.get_queryset()
         
-        if broker:
-            queryset = self.get_queryset().filter(broker=broker)
-        else:
-            queryset = self.get_queryset()
+        summary = {
+            'total_configs': queryset.count(),
+            'active_configs': queryset.filter(is_active=True).count(),
+            'inactive_configs': queryset.filter(is_active=False).count(),
+            'latest_labour_factor': queryset.filter(is_active=True).order_by('-created_at').first().labour_factor if queryset.filter(is_active=True).exists() else None
+        }
         
-        broker_summary = queryset.values('broker').annotate(
-            config_count=Count('config_id'),
-            active_count=Count('config_id', filter=Q(is_active=True))
-        ).order_by('broker')
-        
-        return Response(broker_summary)
+        return Response(summary)
 
 
 class WeightBridgeDeductionViewSet(viewsets.ModelViewSet):

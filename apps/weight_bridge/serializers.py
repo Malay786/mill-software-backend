@@ -54,11 +54,7 @@ class DeductionConfigSerializer(serializers.ModelSerializer):
         model = DeductionConfig
         fields = [
             'config_id',
-            'bardana_type',
-            'dalali_factor',
-            'broker',
-            'op_inop',
-            'up_oup',
+            'labour_factor',
             'is_active',
             'created_at',
             'updated_at'

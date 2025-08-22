@@ -21,7 +21,8 @@ urlpatterns = [
 # PATCH  /api/v1/purchase-orders/{po_id}/                   - Update PO (partial)
 # DELETE /api/v1/purchase-orders/{po_id}/                   - Delete PO
 # GET    /api/v1/purchase-orders/{po_id}/status/            - Get PO status and quantities
-# PATCH  /api/v1/purchase-orders/{po_id}/status/            - Update PO status
+# PATCH  /api/v1/purchase-orders/{po_id}/status/            - Update PO status (admin only)
+# PATCH  /api/v1/purchase-orders/{po_id}/complete/          - Complete PO (admin only)
 # POST   /api/v1/purchase-orders/{po_id}/send-to-supplier/  - Send PO to supplier
 # GET    /api/v1/purchase-orders/{po_id}/download-invoice/  - Download PDF invoice for PO by ID
 # GET    /api/v1/purchase-orders/download-invoice/{po_no}/  - Download PDF invoice for PO by number

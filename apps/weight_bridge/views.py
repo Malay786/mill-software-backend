@@ -1,7 +1,7 @@
 from rest_framework import viewsets, status, filters
 from rest_framework.decorators import action
 from rest_framework.response import Response
-from rest_framework.permissions import IsAuthenticated
+from rest_framework.permissions import IsAuthenticated, BasePermission
 from django_filters.rest_framework import DjangoFilterBackend
 from django.db.models import Q, Sum, Count
 from django.utils import timezone
@@ -44,6 +44,14 @@ from .serializers import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+class IsAdminUser(BasePermission):
+    """Custom permission to only allow admin users."""
+    
+    def has_permission(self, request, view):
+        """Check if user is admin."""
+        return bool(request.user and request.user.is_authenticated and request.user.role == 'ADMIN')
 
 
 def calculate_delivery_type(po_no: str, variance_kg: float = 5.0) -> str:
@@ -1049,6 +1057,82 @@ class WeightBridgeEntryViewSet(viewsets.ModelViewSet):
                 {"error": f"Error retrieving data: {str(e)}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
+    
+    @action(detail=True, methods=['patch'])
+    def update_bal_sauda(self, request, pk=None):
+        """Update bal sauda for a specific weight bridge entry."""
+        try:
+            # Get the weight bridge entry
+            weight_entry = self.get_object()
+            
+            # Check if user is admin
+            if request.user.role != 'ADMIN':
+                return Response(
+                    {"error": "Only admins can update bal sauda"},
+                    status=status.HTTP_403_FORBIDDEN
+                )
+            
+            # Get bal sauda value from request
+            bal_sauda = request.data.get('bal_sauda')
+            if bal_sauda is None:
+                return Response(
+                    {"error": "bal_sauda field is required"},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+            
+            try:
+                bal_sauda = Decimal(str(bal_sauda))
+            except (ValueError, TypeError):
+                return Response(
+                    {"error": "bal_sauda must be a valid number"},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+            
+            # Get or create deduction record
+            deduction, created = WeightBridgeDeduction.objects.get_or_create(
+                weight_entry=weight_entry,
+                defaults={
+                    'op_inop': 'op',  # Default value
+                    'hecto_litre_weight': None,
+                    'dalali_amount': Decimal('0.00'),
+                    'variation': Decimal('0.00'),
+                    'variation_deduction_amount': Decimal('0.00'),
+                    'labour_amount': Decimal('0.00'),
+                    'tds_amount': Decimal('0.00'),
+                    'cd1_percentage_amount': Decimal('0.00'),
+                    'quality_deduction': Decimal('0.00'),
+                    'bardana_deduction': Decimal('0.00'),
+                    'bal_sauda': bal_sauda,
+                    'bill_extra': Decimal('0.00'),
+                    'total_deduction_amount': Decimal('0.00')
+                }
+            )
+            
+            if not created:
+                # Update existing deduction
+                deduction.bal_sauda = bal_sauda
+                # Recalculate total deduction
+                deduction.calculate_total_deduction()
+                deduction.save()
+            
+            # Return updated deduction data
+            response_serializer = WeightBridgeDeductionSerializer(deduction)
+            return Response({
+                "message": "Bal sauda updated successfully",
+                "deduction": response_serializer.data
+            })
+            
+        except WeightBridgeEntry.DoesNotExist:
+            return Response(
+                {"error": "Weight bridge entry not found"},
+                status=status.HTTP_404_NOT_FOUND
+            )
+        except Exception as e:
+            logger.error(f"Error updating bal sauda: {str(e)}")
+            return Response(
+                {"error": f"Error updating bal sauda: {str(e)}"},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
 
 
 class DeductionConfigViewSet(viewsets.ModelViewSet):
@@ -1104,6 +1188,14 @@ class WeightBridgeDeductionViewSet(viewsets.ModelViewSet):
     search_fields = ['weight_entry__vehicle_no', 'weight_entry__supplier__name']
     ordering_fields = ['created_at', 'total_deduction_amount']
     ordering = ['-created_at']
+    
+    def get_permissions(self):
+        """Set permissions based on action."""
+        if self.action in ['create', 'update', 'partial_update']:
+            permission_classes = [IsAdminUser]
+        else:
+            permission_classes = [IsAuthenticated]
+        return [permission() for permission in permission_classes]
     
     def get_serializer_class(self):
         """Return appropriate serializer class based on action."""

@@ -94,6 +94,14 @@ class WeightBridgeDeductionSerializer(serializers.ModelSerializer):
             'deduction_id', 'dalali_amount', 'labour_amount',
             'total_deduction_amount', 'bill_extra', 'created_at', 'updated_at'
         ]
+    
+    def validate_bal_sauda(self, value):
+        """Validate that only admins can modify bal_sauda."""
+        request = self.context.get('request')
+        if request and hasattr(request, 'user'):
+            if request.user.role != 'ADMIN':
+                raise serializers.ValidationError("Only admins can modify bal_sauda")
+        return value
 
 
 class DeductionCreateSerializer(serializers.ModelSerializer):
@@ -112,6 +120,14 @@ class DeductionCreateSerializer(serializers.ModelSerializer):
             'tds_amount',
             'cd1_percentage_amount'
         ]
+    
+    def validate(self, data):
+        """Validate that only admins can create deductions with bal_sauda."""
+        request = self.context.get('request')
+        if request and hasattr(request, 'user'):
+            if request.user.role != 'ADMIN':
+                raise serializers.ValidationError("Only admins can create deductions with bal_sauda")
+        return data
     
     def create(self, validated_data):
         """Create deduction and calculate all amounts."""
@@ -464,6 +480,7 @@ class AdminDeductionUpdateSerializer(serializers.ModelSerializer):
             'variation_deduction_amount',
             'tds_amount',
             'cd1_percentage_amount',
+            'bal_sauda',
             'protein_deductions',
             'moisture_deductions',
             'extra_deductions',
@@ -472,6 +489,14 @@ class AdminDeductionUpdateSerializer(serializers.ModelSerializer):
         read_only_fields = [
             'deduction_id', 'total_deduction_amount'
         ]
+    
+    def validate_bal_sauda(self, value):
+        """Validate that only admins can modify bal_sauda."""
+        request = self.context.get('request')
+        if request and hasattr(request, 'user'):
+            if request.user.role != 'ADMIN':
+                raise serializers.ValidationError("Only admins can modify bal_sauda")
+        return value
 
 
 class AllDeductionsSerializer(serializers.ModelSerializer):

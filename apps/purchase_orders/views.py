@@ -1,7 +1,7 @@
 from rest_framework import viewsets, status, filters
 from rest_framework.decorators import action
 from rest_framework.response import Response
-from rest_framework.permissions import IsAuthenticated
+from rest_framework.permissions import IsAuthenticated, BasePermission
 from django_filters.rest_framework import DjangoFilterBackend
 from django.db.models import Q, Sum, Count, Prefetch
 from django.db import transaction
@@ -23,6 +23,12 @@ from .serializers import (
     SupplierNotificationSerializer
 )
 from .invoice_service import PurchaseOrderInvoiceGenerator
+
+
+class IsAdminUser(BasePermission):
+    """Custom permission to only allow admin users."""
+    def has_permission(self, request, view):
+        return bool(request.user and request.user.is_authenticated and request.user.role == 'ADMIN')
 
 
 class PurchaseOrderViewSet(viewsets.ModelViewSet):
@@ -161,7 +167,14 @@ class PurchaseOrderViewSet(viewsets.ModelViewSet):
     
     @action(detail=True, methods=['patch', 'put'], url_path='status')
     def update_status(self, request, pk=None):
-        """Update purchase order status."""
+        """Update purchase order status - admin only."""
+        # Check if user is admin
+        if request.user.role != 'ADMIN':
+            return Response(
+                {"error": "Only admins can update purchase order status"}, 
+                status=status.HTTP_403_FORBIDDEN
+            )
+        
         purchase_order = self.get_object()
         serializer = self.get_serializer(purchase_order, data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
@@ -170,6 +183,32 @@ class PurchaseOrderViewSet(viewsets.ModelViewSet):
         return Response({
             'success': True,
             'message': f'Purchase order status updated to {purchase_order.status}',
+            'data': {
+                'po_id': purchase_order.po_id,
+                'po_no': purchase_order.po_no,
+                'status': purchase_order.status
+            }
+        })
+    
+    @action(detail=True, methods=['patch'], url_path='complete')
+    def complete_po(self, request, pk=None):
+        """Complete purchase order - admin only."""
+        # Check if user is admin
+        if request.user.role != 'ADMIN':
+            return Response(
+                {"error": "Only admins can complete purchase orders"}, 
+                status=status.HTTP_403_FORBIDDEN
+            )
+        
+        purchase_order = self.get_object()
+        
+        # Update status to COMPLETE
+        purchase_order.status = PurchaseOrder.Status.CLOSED
+        purchase_order.save()
+        
+        return Response({
+            'success': True,
+            'message': f'Purchase order {purchase_order.po_no} marked as complete',
             'data': {
                 'po_id': purchase_order.po_id,
                 'po_no': purchase_order.po_no,

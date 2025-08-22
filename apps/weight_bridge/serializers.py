@@ -86,14 +86,17 @@ class WeightBridgeDeductionSerializer(serializers.ModelSerializer):
             'labour_amount',
             'tds_amount',
             'cd1_percentage_amount',
+            'quality_deduction',
+            'bardana_deduction',
+            'bal_sauda',
+            'bill_extra',
             'total_deduction_amount',
-            'final_amount',
             'created_at',
             'updated_at'
         ]
         read_only_fields = [
             'deduction_id', 'dalali_amount', 'labour_amount',
-            'total_deduction_amount', 'final_amount', 'created_at', 'updated_at'
+            'total_deduction_amount', 'bill_extra', 'created_at', 'updated_at'
         ]
 
 
@@ -133,13 +136,16 @@ class DeductionSummarySerializer(serializers.ModelSerializer):
             'deduction_id',
             'weight_entry',
             'total_deduction_amount',
-            'final_amount',
             'op_inop',
             'hecto_litre_weight',
             'dalali_amount',
             'labour_amount',
             'tds_amount',
             'cd1_percentage_amount',
+            'quality_deduction',
+            'bardana_deduction',
+            'bal_sauda',
+            'bill_extra',
             'created_at'
         ]
     
@@ -180,7 +186,7 @@ class ProteinDeductionSerializer(serializers.ModelSerializer):
         model = ProteinDeduction
         fields = [
             'id', 'deduction', 'stack_no', 'protein_percentage', 
-            'remark', 'deduction_percentage', 'created_at', 'updated_at'
+            'remark', 'deduction_percentage', 'no_of_bags', 'deduction_amount', 'created_at', 'updated_at'
         ]
         read_only_fields = ['id', 'created_at', 'updated_at']
 
@@ -192,7 +198,7 @@ class MoistureDeductionSerializer(serializers.ModelSerializer):
         model = MoistureDeduction
         fields = [
             'id', 'deduction', 'stack_no', 'moisture_percentage', 
-            'remark', 'deduction_percentage', 'created_at', 'updated_at'
+            'remark', 'deduction_percentage', 'no_of_bags', 'deduction_amount', 'created_at', 'updated_at'
         ]
         read_only_fields = ['id', 'created_at', 'updated_at']
 
@@ -215,7 +221,7 @@ class ExtraDeductionSerializer(serializers.ModelSerializer):
     class Meta:
         model = ExtraDeduction
         fields = [
-            'id', 'deduction', 'remark', 'deduction_percentage', 
+            'id', 'deduction', 'remark', 'deduction_percentage', 'no_of_bags', 'deduction_amount', 
             'created_at', 'updated_at'
         ]
         read_only_fields = ['id', 'created_at', 'updated_at']
@@ -289,14 +295,27 @@ class OperatorDeductionSerializer(serializers.ModelSerializer):
         model = WeightBridgeDeduction
         fields = [
             'deduction_id',
+            'weight_entry',
+            'op_inop',
+            'hecto_litre_weight',
+            'dalali_amount',
+            'variation',
+            'variation_deduction_amount',
+            'labour_amount',
+            'tds_amount',
+            'cd1_percentage_amount',
+            'quality_deduction',
+            'bardana_deduction',
+            'bal_sauda',
+            'bill_extra',
             'protein_deductions',
             'moisture_deductions',
-            'bardana_deductions',
             'extra_deductions',
-            'created_at',
-            'updated_at'
+            'total_deduction_amount'
         ]
-        read_only_fields = ['deduction_id', 'created_at', 'updated_at']
+        read_only_fields = [
+            'deduction_id', 'total_deduction_amount'
+        ]
 
 
 # Operator input serializers for setting deduction details
@@ -440,11 +459,10 @@ class AdminDeductionUpdateSerializer(serializers.ModelSerializer):
             'protein_deductions',
             'moisture_deductions',
             'extra_deductions',
-            'total_deduction_amount',
-            'final_amount'
+            'total_deduction_amount'
         ]
         read_only_fields = [
-            'deduction_id', 'total_deduction_amount', 'final_amount'
+            'deduction_id', 'total_deduction_amount'
         ]
 
 
@@ -471,7 +489,10 @@ class AllDeductionsSerializer(serializers.ModelSerializer):
             'tds_amount',
             'cd1_percentage_amount',
             'total_deduction_amount',
-            'final_amount',
+            'quality_deduction',
+            'bardana_deduction',
+            'bal_sauda',
+            'bill_extra',
             'protein_deductions',
             'moisture_deductions',
             'bardana_deductions',
@@ -553,7 +574,6 @@ class WeightBridgeEntryWithDeductionSerializer(serializers.ModelSerializer):
                 'tds_amount': float(deduction.tds_amount),
                 'cd1_percentage_amount': float(deduction.cd1_percentage_amount),
                 'total_deduction_amount': float(deduction.total_deduction_amount),
-                'final_amount': float(deduction.final_amount),
                 'protein_deductions': ProteinDeductionSerializer(deduction.protein_deductions.all(), many=True).data,
                 'moisture_deductions': MoistureDeductionSerializer(deduction.moisture_deductions.all(), many=True).data,
                 'bardana_deductions': BardanaDeductionSerializer(deduction.bardana_deductions.all(), many=True).data,
@@ -593,3 +613,39 @@ class POComparisonSummarySerializer(serializers.Serializer):
     total_delivered_amount = serializers.DecimalField(max_digits=12, decimal_places=2)
     weight_entries_count = serializers.IntegerField()
     completion_percentage = serializers.DecimalField(max_digits=5, decimal_places=2)
+
+
+class AdminProteinDeductionSerializer(serializers.ModelSerializer):
+    """Admin serializer for ProteinDeduction model - allows updating no_of_bags."""
+    
+    class Meta:
+        model = ProteinDeduction
+        fields = [
+            'id', 'deduction', 'stack_no', 'protein_percentage', 
+            'remark', 'deduction_percentage', 'no_of_bags', 'deduction_amount', 'created_at', 'updated_at'
+        ]
+        read_only_fields = ['id', 'created_at', 'updated_at']
+
+
+class AdminMoistureDeductionSerializer(serializers.ModelSerializer):
+    """Admin serializer for MoistureDeduction model - allows updating no_of_bags."""
+    
+    class Meta:
+        model = MoistureDeduction
+        fields = [
+            'id', 'deduction', 'stack_no', 'moisture_percentage', 
+            'remark', 'deduction_percentage', 'no_of_bags', 'deduction_amount', 'created_at', 'updated_at'
+        ]
+        read_only_fields = ['id', 'created_at', 'updated_at']
+
+
+class AdminExtraDeductionSerializer(serializers.ModelSerializer):
+    """Admin serializer for ExtraDeduction model - allows updating no_of_bags."""
+    
+    class Meta:
+        model = ExtraDeduction
+        fields = [
+            'id', 'deduction', 'remark', 'deduction_percentage', 'no_of_bags', 'deduction_amount', 
+            'created_at', 'updated_at'
+        ]
+        read_only_fields = ['id', 'created_at', 'updated_at']

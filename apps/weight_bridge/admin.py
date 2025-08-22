@@ -2,7 +2,10 @@ from django.contrib import admin
 from .models import (
     WeightBridgeEntry,
     DeductionConfig,
-    WeightBridgeDeduction
+    WeightBridgeDeduction,
+    ProteinDeduction,
+    MoistureDeduction,
+    ExtraDeduction
 )
 
 
@@ -65,36 +68,29 @@ class DeductionConfigAdmin(admin.ModelAdmin):
 @admin.register(WeightBridgeDeduction)
 class WeightBridgeDeductionAdmin(admin.ModelAdmin):
     list_display = [
-        'weight_entry', 'op_inop', 'total_deduction_amount', 'final_amount', 'created_at'
+        'deduction_id', 'weight_entry', 'op_inop', 'total_deduction_amount',
+        'quality_deduction', 'bardana_deduction', 'bal_sauda', 'bill_extra',
+        'dalali_amount', 'labour_amount', 'created_at'
     ]
     list_filter = ['created_at', 'weight_entry__supplier', 'op_inop']
     search_fields = ['weight_entry__vehicle_no', 'weight_entry__supplier__name']
+    
     readonly_fields = [
-        'deduction_id', 'dalali_amount', 'labour_amount', 'total_deduction_amount', 'final_amount',
-        'created_at', 'updated_at'
+        'deduction_id', 'weight_entry', 'total_deduction_amount', 'bill_extra', 'created_at', 'updated_at'
     ]
-    date_hierarchy = 'created_at'
     
     fieldsets = (
         ('Basic Information', {
-            'fields': ('deduction_id', 'weight_entry')
+            'fields': ('deduction_id', 'weight_entry', 'op_inop')
         }),
-        ('Status', {
-            'fields': ('op_inop',)
+        ('Deduction Amounts', {
+            'fields': ('quality_deduction', 'bardana_deduction', 'bal_sauda', 'bill_extra')
         }),
-        ('Measurement', {
-            'fields': ('hecto_litre_weight',)
+        ('Calculated Fields', {
+            'fields': ('total_deduction_amount', 'dalali_amount', 'labour_amount', 'hecto_litre_weight')
         }),
-        ('Commercial Charges', {
-            'fields': (
-                'dalali_amount', 'labour_amount', 'tds_amount', 'cd1_percentage_amount'
-            ),
-        }),
-        ('Variation', {
-            'fields': ('variation', 'variation_deduction_amount')
-        }),
-        ('Summary', {
-            'fields': ('total_deduction_amount', 'final_amount')
+        ('Other Deductions', {
+            'fields': ('variation', 'variation_deduction_amount', 'tds_amount', 'cd1_percentage_amount')
         }),
         ('Timestamps', {
             'fields': ('created_at', 'updated_at'),
@@ -105,4 +101,94 @@ class WeightBridgeDeductionAdmin(admin.ModelAdmin):
     def save_model(self, request, obj, form, change):
         """Recalculate deductions when saving."""
         obj.calculate_total_deduction()
-        super().save_model(request, obj, form, change) 
+        super().save_model(request, obj, form, change)
+
+
+@admin.register(ProteinDeduction)
+class ProteinDeductionAdmin(admin.ModelAdmin):
+    list_display = ['deduction', 'stack_no', 'protein_percentage', 'deduction_percentage', 'no_of_bags', 'deduction_amount', 'created_at']
+    list_filter = ['created_at', 'deduction__weight_entry__supplier', 'stack_no']
+    search_fields = ['deduction__weight_entry__vehicle_no', 'remark']
+    readonly_fields = ['id', 'created_at', 'updated_at']
+    ordering = ['-created_at']
+    
+    fieldsets = (
+        ('Basic Information', {
+            'fields': ('id', 'deduction', 'stack_no')
+        }),
+        ('Protein Details', {
+            'fields': ('protein_percentage', 'deduction_percentage')
+        }),
+        ('Bag Information', {
+            'fields': ('no_of_bags',)
+        }),
+        ('Deduction Amount', {
+            'fields': ('deduction_amount',)
+        }),
+        ('Additional Information', {
+            'fields': ('remark',)
+        }),
+        ('Timestamps', {
+            'fields': ('created_at', 'updated_at'),
+            'classes': ('collapse',)
+        }),
+    )
+
+
+@admin.register(MoistureDeduction)
+class MoistureDeductionAdmin(admin.ModelAdmin):
+    list_display = ['deduction', 'stack_no', 'moisture_percentage', 'deduction_percentage', 'no_of_bags', 'deduction_amount', 'created_at']
+    list_filter = ['created_at', 'deduction__weight_entry__supplier', 'stack_no']
+    search_fields = ['deduction__weight_entry__vehicle_no', 'remark']
+    readonly_fields = ['id', 'created_at', 'updated_at']
+    ordering = ['-created_at']
+    
+    fieldsets = (
+        ('Basic Information', {
+            'fields': ('id', 'deduction', 'stack_no')
+        }),
+        ('Moisture Details', {
+            'fields': ('moisture_percentage', 'deduction_percentage')
+        }),
+        ('Bag Information', {
+            'fields': ('no_of_bags',)
+        }),
+        ('Deduction Amount', {
+            'fields': ('deduction_amount',)
+        }),
+        ('Additional Information', {
+            'fields': ('remark',)
+        }),
+        ('Timestamps', {
+            'fields': ('created_at', 'updated_at'),
+            'classes': ('collapse',)
+        }),
+    )
+
+
+@admin.register(ExtraDeduction)
+class ExtraDeductionAdmin(admin.ModelAdmin):
+    list_display = ['deduction', 'remark', 'deduction_percentage', 'no_of_bags', 'deduction_amount', 'created_at']
+    list_filter = ['created_at', 'deduction__weight_entry__supplier']
+    search_fields = ['deduction__weight_entry__vehicle_no', 'remark']
+    readonly_fields = ['id', 'created_at', 'updated_at']
+    ordering = ['-created_at']
+    
+    fieldsets = (
+        ('Basic Information', {
+            'fields': ('id', 'deduction')
+        }),
+        ('Extra Deduction Details', {
+            'fields': ('remark', 'deduction_percentage')
+        }),
+        ('Bag Information', {
+            'fields': ('no_of_bags',)
+        }),
+        ('Deduction Amount', {
+            'fields': ('deduction_amount',)
+        }),
+        ('Timestamps', {
+            'fields': ('created_at', 'updated_at'),
+            'classes': ('collapse',)
+        }),
+    ) 

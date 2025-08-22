@@ -2,7 +2,7 @@ from rest_framework import serializers
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
-from .models import User
+from .models import User, Broker
 
 
 class UserSerializer(serializers.ModelSerializer):
@@ -181,4 +181,50 @@ class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
             'is_active': user.is_active,
         })
         
-        return data 
+        return data
+
+
+class BrokerSerializer(serializers.ModelSerializer):
+    """
+    Serializer for Broker model.
+    """
+    
+    class Meta:
+        model = Broker
+        fields = [
+            'broker_id', 'user', 'name', 'cd1_percentage', 
+            'created_at', 'updated_at'
+        ]
+        read_only_fields = ['broker_id', 'created_at', 'updated_at']
+
+
+class BrokerCreateSerializer(serializers.ModelSerializer):
+    """
+    Serializer for creating Broker records.
+    """
+    
+    class Meta:
+        model = Broker
+        fields = ['name', 'cd1_percentage']
+
+
+class BrokerUpdateSerializer(serializers.ModelSerializer):
+    """
+    Serializer for updating Broker records.
+    """
+    
+    class Meta:
+        model = Broker
+        fields = ['name', 'cd1_percentage']
+
+
+class BrokerListSerializer(serializers.ModelSerializer):
+    """
+    Minimal serializer for broker listings.
+    """
+    
+    user_email = serializers.CharField(source='user.email', read_only=True)
+    
+    class Meta:
+        model = Broker
+        fields = ['broker_id', 'name', 'cd1_percentage', 'user_email', 'created_at'] 

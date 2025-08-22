@@ -5,11 +5,12 @@ from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework.filters import SearchFilter, OrderingFilter
 from django.contrib.auth import get_user_model
 from rest_framework_simplejwt.views import TokenObtainPairView
-from .models import User
+from .models import User, Broker
 from .serializers import (
     UserSerializer, UserCreateSerializer, UserUpdateSerializer,
     PasswordChangeSerializer, UserListSerializer, UserProfileSerializer,
-    CustomTokenObtainPairSerializer
+    CustomTokenObtainPairSerializer, BrokerSerializer, BrokerCreateSerializer,
+    BrokerUpdateSerializer, BrokerListSerializer
 )
 
 
@@ -247,4 +248,147 @@ class CustomTokenObtainPairView(TokenObtainPairView):
     """
     Custom login view that includes user role in the response.
     """
-    serializer_class = CustomTokenObtainPairSerializer 
+    serializer_class = CustomTokenObtainPairSerializer
+
+
+class BrokerViewSet(viewsets.ModelViewSet):
+    """
+    ViewSet for Broker CRUD operations.
+    Provides create, read, update, delete operations for brokers.
+    """
+    queryset = Broker.objects.all()
+    lookup_field = 'broker_id'
+    filter_backends = [DjangoFilterBackend, SearchFilter, OrderingFilter]
+    filterset_fields = ['cd1_percentage']
+    search_fields = ['name', 'user__email']
+    ordering_fields = ['name', 'cd1_percentage', 'created_at']
+    ordering = ['name']
+    
+    def get_serializer_class(self):
+        """
+        Return the appropriate serializer class based on the action.
+        """
+        if self.action == 'create':
+            return BrokerCreateSerializer
+        elif self.action in ['update', 'partial_update']:
+            return BrokerUpdateSerializer
+        elif self.action == 'list':
+            return BrokerListSerializer
+        return BrokerSerializer
+    
+    def get_permissions(self):
+        """
+        Instantiates and returns the list of permissions that this view requires.
+        """
+        # Only admins can manage brokers
+        permission_classes = [permissions.IsAuthenticated]
+        return [permission() for permission in permission_classes]
+    
+    def list(self, request, *args, **kwargs):
+        """
+        List brokers - only admins can see all brokers.
+        """
+        # Only admins can list all brokers
+        if not request.user.is_admin:
+            return Response(
+                {"detail": "Only administrators can view all brokers."},
+                status=status.HTTP_403_FORBIDDEN
+            )
+        
+        return super().list(request, *args, **kwargs)
+    
+    def retrieve(self, request, *args, **kwargs):
+        """
+        Retrieve specific broker - only admins can access individual broker details.
+        """
+        # Only admins can retrieve individual broker details
+        if not request.user.is_admin:
+            return Response(
+                {"detail": "Only administrators can view individual broker details."},
+                status=status.HTTP_403_FORBIDDEN
+            )
+        
+        return super().retrieve(request, *args, **kwargs)
+    
+    def create(self, request, *args, **kwargs):
+        """
+        Create a new broker with custom response format.
+        """
+        # Only admins can create brokers
+        if not request.user.is_admin:
+            return Response(
+                {"detail": "Only administrators can create brokers."},
+                status=status.HTTP_403_FORBIDDEN
+            )
+        
+        serializer = self.get_serializer(data=request.data)
+        if serializer.is_valid():
+            broker = serializer.save()
+            return Response({
+                "success": True,
+                "message": "Broker created successfully",
+                "data": BrokerSerializer(broker).data
+            }, status=status.HTTP_201_CREATED)
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+    
+    def perform_create(self, serializer):
+        """
+        Save the broker instance with additional business logic.
+        """
+        # Only admins can create brokers
+        if not self.request.user.is_admin:
+            self.permission_denied(
+                self.request,
+                message="Only administrators can create brokers."
+            )
+        serializer.save()
+    
+    def perform_update(self, serializer):
+        """
+        Save the broker instance with update validation.
+        """
+        # Only admins can update brokers
+        if not self.request.user.is_admin:
+            self.permission_denied(
+                self.request,
+                message="Only administrators can update brokers."
+            )
+        serializer.save()
+    
+    def perform_destroy(self, instance):
+        """
+        Handle broker deletion with business logic.
+        """
+        # Only admins can delete brokers
+        if not self.request.user.is_admin:
+            self.permission_denied(
+                self.request,
+                message="Only administrators can delete brokers."
+            )
+        
+        # Delete the broker record
+        instance.delete()
+    
+    @action(detail=False, methods=['get'], url_path='my-profile')
+    def my_profile(self, request):
+        """
+        Get current broker's profile if the user is a broker.
+        """
+        if not request.user.is_broker:
+            return Response(
+                {"detail": "Only brokers can access broker profile."},
+                status=status.HTTP_403_FORBIDDEN
+            )
+        
+        try:
+            broker = Broker.objects.get(user=request.user)
+            serializer = BrokerSerializer(broker)
+            return Response({
+                'success': True,
+                'data': serializer.data
+            })
+        except Broker.DoesNotExist:
+            return Response(
+                {"detail": "Broker profile not found."},
+                status=status.HTTP_404_NOT_FOUND
+            ) 

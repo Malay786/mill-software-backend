@@ -1,7 +1,8 @@
 import uuid
 from django.contrib.auth.models import AbstractUser, BaseUserManager
 from django.db import models
-from django.core.validators import RegexValidator
+from django.core.validators import RegexValidator, MinValueValidator
+from decimal import Decimal
 
 
 class UserManager(BaseUserManager):
@@ -155,4 +156,62 @@ class User(AbstractUser):
     @property
     def is_broker(self):
         """Check if user is a broker."""
-        return self.role == self.UserRole.BROKER 
+        return self.role == self.UserRole.BROKER
+    
+    def save(self, *args, **kwargs):
+        """Override save to auto-create Broker record for broker users."""
+        is_new = self.pk is None
+        super().save(*args, **kwargs)
+        
+        # Auto-create Broker record for new broker users
+        if is_new and self.role == self.UserRole.BROKER:
+            Broker.objects.create(
+                user=self,
+                name=self.name,
+                cd1_percentage=Decimal('0.00')  # Default CD1 percentage
+            )
+
+
+class Broker(models.Model):
+    """
+    Broker model that is auto-generated when a broker user is created.
+    Contains broker-specific information and CD1 percentage.
+    """
+    
+    broker_id = models.UUIDField(
+        primary_key=True,
+        default=uuid.uuid4,
+        editable=False
+    )
+    
+    user = models.OneToOneField(
+        User,
+        on_delete=models.CASCADE,
+        related_name='broker_profile',
+        help_text="Associated user account"
+    )
+    
+    name = models.CharField(
+        max_length=100,
+        help_text="Broker name"
+    )
+    
+    cd1_percentage = models.DecimalField(
+        max_digits=5,
+        decimal_places=2,
+        default=Decimal('0.00'),
+        validators=[MinValueValidator(Decimal('0.00'))],
+        help_text="CD1 percentage for this broker"
+    )
+    
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    
+    class Meta:
+        db_table = 'brokers'
+        verbose_name = 'Broker'
+        verbose_name_plural = 'Brokers'
+        ordering = ['name']
+    
+    def __str__(self):
+        return f"{self.name} - CD1: {self.cd1_percentage}%" 

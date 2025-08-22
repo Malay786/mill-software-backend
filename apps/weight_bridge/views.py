@@ -37,7 +37,10 @@ from .serializers import (
     AllDeductionsSerializer,
     POComparisonSerializer,
     POComparisonSummarySerializer,
-    WeightBridgeEntryWithDeductionSerializer
+    WeightBridgeEntryWithDeductionSerializer,
+    AdminProteinDeductionSerializer,
+    AdminMoistureDeductionSerializer,
+    AdminExtraDeductionSerializer
 )
 
 logger = logging.getLogger(__name__)
@@ -160,10 +163,10 @@ class WeightBridgeEntryViewSet(viewsets.ModelViewSet):
                 )
             
             with transaction.atomic():
-                # Update main deduction fields
-                from decimal import Decimal
+                # Update main deduction fields (admin only)
                 for field in ['op_inop', 'hecto_litre_weight', 'variation', 
-                              'variation_deduction_amount', 'tds_amount', 'cd1_percentage_amount']:
+                              'variation_deduction_amount', 'tds_amount', 'cd1_percentage_amount',
+                              'quality_deduction', 'bardana_deduction', 'bal_sauda']:
                     if field in request.data:
                         value = request.data[field]
                         # Convert numeric values to Decimal
@@ -171,7 +174,7 @@ class WeightBridgeEntryViewSet(viewsets.ModelViewSet):
                             value = Decimal(str(value))
                         setattr(deduction, field, value)
                 
-                # Update protein deductions percentages
+                # Update protein deductions percentages and amounts
                 if 'protein_deductions' in request.data:
                     for protein_data in request.data['protein_deductions']:
                         try:
@@ -180,11 +183,17 @@ class WeightBridgeEntryViewSet(viewsets.ModelViewSet):
                                 deduction=deduction
                             )
                             protein_deduction.deduction_percentage = Decimal(str(protein_data['deduction_percentage']))
+                            # Update no_of_bags if provided and user is admin
+                            if 'no_of_bags' in protein_data and request.user.role == 'ADMIN':
+                                protein_deduction.no_of_bags = int(protein_data['no_of_bags'])
+                            # Update deduction_amount if provided
+                            if 'deduction_amount' in protein_data:
+                                protein_deduction.deduction_amount = Decimal(str(protein_data['deduction_amount']))
                             protein_deduction.save()
                         except (ProteinDeduction.DoesNotExist, KeyError):
                             continue
                 
-                # Update moisture deductions percentages
+                # Update moisture deductions percentages and amounts
                 if 'moisture_deductions' in request.data:
                     for moisture_data in request.data['moisture_deductions']:
                         try:
@@ -193,11 +202,17 @@ class WeightBridgeEntryViewSet(viewsets.ModelViewSet):
                                 deduction=deduction
                             )
                             moisture_deduction.deduction_percentage = Decimal(str(moisture_data['deduction_percentage']))
+                            # Update no_of_bags if provided and user is admin
+                            if 'no_of_bags' in moisture_data and request.user.role == 'ADMIN':
+                                moisture_deduction.no_of_bags = int(moisture_data['no_of_bags'])
+                            # Update deduction_amount if provided
+                            if 'deduction_amount' in moisture_data:
+                                moisture_deduction.deduction_amount = Decimal(str(moisture_data['deduction_amount']))
                             moisture_deduction.save()
                         except (MoistureDeduction.DoesNotExist, KeyError):
                             continue
                 
-                # Update extra deductions percentages
+                # Update extra deductions percentages and amounts
                 if 'extra_deductions' in request.data:
                     for extra_data in request.data['extra_deductions']:
                         try:
@@ -206,9 +221,25 @@ class WeightBridgeEntryViewSet(viewsets.ModelViewSet):
                                 deduction=deduction
                             )
                             extra_deduction.deduction_percentage = Decimal(str(extra_data['deduction_percentage']))
+                            # Update no_of_bags if provided and user is admin
+                            if 'no_of_bags' in extra_data and request.user.role == 'ADMIN':
+                                extra_deduction.no_of_bags = int(extra_data['no_of_bags'])
+                            # Update deduction_amount if provided
+                            if 'deduction_amount' in extra_data:
+                                extra_deduction.deduction_amount = Decimal(str(extra_data['deduction_amount']))
                             extra_deduction.save()
                         except (ExtraDeduction.DoesNotExist, KeyError):
                             continue
+                
+                # Update main deduction fields
+                deduction.quality_deduction = serializer.validated_data.get('quality_deduction', deduction.quality_deduction)
+                deduction.bardana_deduction = serializer.validated_data.get('bardana_deduction', deduction.bardana_deduction)
+                deduction.bal_sauda = serializer.validated_data.get('bal_sauda', deduction.bal_sauda)
+                # Note: bill_extra is auto-calculated, not manually set
+                
+                # Update op_inop only if user is admin
+                if request.user.role == 'ADMIN':
+                    deduction.op_inop = serializer.validated_data.get('op_inop', deduction.op_inop)
                 
                 # Recalculate total deduction after updating percentages
                 deduction.calculate_total_deduction()
@@ -312,7 +343,6 @@ class WeightBridgeEntryViewSet(viewsets.ModelViewSet):
                 detail['deduction'] = {
                     'deduction_id': deduction.deduction_id,
                     'total_deduction_amount': float(deduction.total_deduction_amount),
-                    'final_amount': float(deduction.final_amount),
                     'op_inop': deduction.op_inop,
                     'hecto_litre_weight': float(deduction.hecto_litre_weight) if deduction.hecto_litre_weight else None,
                     'dalali_amount': float(deduction.dalali_amount),
@@ -491,7 +521,6 @@ class WeightBridgeEntryViewSet(viewsets.ModelViewSet):
                     entry_data['deduction'] = {
                         'deduction_id': deduction.deduction_id,
                         'total_deduction_amount': float(deduction.total_deduction_amount),
-                        'final_amount': float(deduction.final_amount),
                         'op_inop': deduction.op_inop,
                     }
                 except WeightBridgeDeduction.DoesNotExist:
@@ -534,7 +563,6 @@ class WeightBridgeEntryViewSet(viewsets.ModelViewSet):
                 entry_data['deduction'] = {
                     'deduction_id': deduction.deduction_id,
                     'total_deduction_amount': float(deduction.total_deduction_amount),
-                    'final_amount': float(deduction.final_amount),
                     'op_inop': deduction.op_inop,
                 }
             except WeightBridgeDeduction.DoesNotExist:
@@ -841,7 +869,7 @@ class WeightBridgeDeductionViewSet(viewsets.ModelViewSet):
     filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
     filterset_fields = ['weight_entry__vehicle_no', 'weight_entry__supplier', 'op_inop', 'created_at']
     search_fields = ['weight_entry__vehicle_no', 'weight_entry__supplier__name']
-    ordering_fields = ['created_at', 'total_deduction_amount', 'final_amount']
+    ordering_fields = ['created_at', 'total_deduction_amount']
     ordering = ['-created_at']
     
     def get_serializer_class(self):
@@ -971,12 +999,18 @@ class WeightBridgeDeductionViewSet(viewsets.ModelViewSet):
                 if 'protein_deductions' in serializer.validated_data:
                     for protein_data in serializer.validated_data['protein_deductions']:
                         protein_data['deduction'] = deduction
+                        # Set default deduction_amount if not provided
+                        if 'deduction_amount' not in protein_data:
+                            protein_data['deduction_amount'] = Decimal('0.00')
                         ProteinDeduction.objects.create(**protein_data)
                 
                 # Create moisture deductions
                 if 'moisture_deductions' in serializer.validated_data:
                     for moisture_data in serializer.validated_data['moisture_deductions']:
                         moisture_data['deduction'] = deduction
+                        # Set default deduction_amount if not provided
+                        if 'deduction_amount' not in moisture_data:
+                            moisture_data['deduction_amount'] = Decimal('0.00')
                         MoistureDeduction.objects.create(**moisture_data)
                 
                 # Create bardana deductions
@@ -989,6 +1023,9 @@ class WeightBridgeDeductionViewSet(viewsets.ModelViewSet):
                 if 'extra_deductions' in serializer.validated_data:
                     for extra_data in serializer.validated_data['extra_deductions']:
                         extra_data['deduction'] = deduction
+                        # Set default deduction_amount if not provided
+                        if 'deduction_amount' not in extra_data:
+                            extra_data['deduction_amount'] = Decimal('0.00')
                         ExtraDeduction.objects.create(**extra_data)
                 
                 # Return created deduction details
@@ -1047,10 +1084,7 @@ class WeightBridgeDeductionViewSet(viewsets.ModelViewSet):
             total_dalali_amount=Sum('dalali_amount'),
             total_labour_amount=Sum('labour_amount'),
             total_tds_amount=Sum('tds_amount'),
-            total_cd1_amount=Sum('cd1_percentage_amount'),
-            total_variation=Sum('variation'),
-            total_variation_deduction=Sum('variation_deduction_amount'),
-            total_final_amount=Sum('final_amount')
+            total_cd1_amount=Sum('cd1_percentage_amount')
         )
         
         return Response(summary)
@@ -1072,7 +1106,6 @@ class WeightBridgeDeductionViewSet(viewsets.ModelViewSet):
         ).annotate(
             total_entries=Count('deduction_id'),
             total_deduction_amount=Sum('total_deduction_amount'),
-            total_final_amount=Sum('final_amount'),
             total_dalali_amount=Sum('dalali_amount'),
             total_labour_amount=Sum('labour_amount')
         ).order_by('-total_deduction_amount')
@@ -1096,8 +1129,7 @@ class WeightBridgeDeductionViewSet(viewsets.ModelViewSet):
             total_dalali_amount=Sum('dalali_amount'),
             total_labour_amount=Sum('labour_amount'),
             total_tds_amount=Sum('tds_amount'),
-            total_cd1_amount=Sum('cd1_percentage_amount'),
-            total_final_amount=Sum('final_amount')
+            total_cd1_amount=Sum('cd1_percentage_amount')
         ).order_by('op_inop')
         
         return Response(op_inop_summary)
@@ -1279,6 +1311,9 @@ class WeightBridgeDeductionViewSet(viewsets.ModelViewSet):
                                 deduction=deduction
                             )
                             protein_deduction.deduction_percentage = Decimal(str(protein_data['deduction_percentage']))
+                            # Update no_of_bags if provided and user is admin
+                            if 'no_of_bags' in protein_data and request.user.role == 'ADMIN':
+                                protein_deduction.no_of_bags = int(protein_data['no_of_bags'])
                             protein_deduction.save()
                         except (ProteinDeduction.DoesNotExist, KeyError):
                             continue
@@ -1292,6 +1327,9 @@ class WeightBridgeDeductionViewSet(viewsets.ModelViewSet):
                                 deduction=deduction
                             )
                             moisture_deduction.deduction_percentage = Decimal(str(moisture_data['deduction_percentage']))
+                            # Update no_of_bags if provided and user is admin
+                            if 'no_of_bags' in moisture_data and request.user.role == 'ADMIN':
+                                moisture_deduction.no_of_bags = int(moisture_data['no_of_bags'])
                             moisture_deduction.save()
                         except (MoistureDeduction.DoesNotExist, KeyError):
                             continue
@@ -1305,6 +1343,9 @@ class WeightBridgeDeductionViewSet(viewsets.ModelViewSet):
                                 deduction=deduction
                             )
                             extra_deduction.deduction_percentage = Decimal(str(extra_data['deduction_percentage']))
+                            # Update no_of_bags if provided and user is admin
+                            if 'no_of_bags' in extra_data and request.user.role == 'ADMIN':
+                                extra_deduction.no_of_bags = int(extra_data['no_of_bags'])
                             extra_deduction.save()
                         except (ExtraDeduction.DoesNotExist, KeyError):
                             continue
@@ -1439,4 +1480,109 @@ class ExtraDeductionViewSet(viewsets.ModelViewSet):
     filterset_fields = ['deduction']
     search_fields = ['remark']
     ordering_fields = ['created_at', 'deduction_percentage']
-    ordering = ['-created_at'] 
+    ordering = ['-created_at']
+
+
+class AdminProteinDeductionViewSet(viewsets.ModelViewSet):
+    """Admin ViewSet for protein deductions - allows updating no_of_bags field."""
+    
+    queryset = ProteinDeduction.objects.all()
+    serializer_class = AdminProteinDeductionSerializer
+    permission_classes = [IsAuthenticated]
+    filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
+    filterset_fields = ['deduction', 'stack_no']
+    search_fields = ['remark']
+    ordering_fields = ['created_at', 'protein_percentage', 'deduction_percentage']
+    ordering = ['-created_at']
+    
+    def update(self, request, *args, **kwargs):
+        """Override update to only allow admins to modify no_of_bags."""
+        # Check if user is admin
+        if request.user.role != 'ADMIN':
+            return Response(
+                {"error": "Only admins can update the no_of_bags field"},
+                status=status.HTTP_403_FORBIDDEN
+            )
+        
+        return super().update(request, *args, **kwargs)
+    
+    def partial_update(self, request, *args, **kwargs):
+        """Override partial_update to only allow admins to modify no_of_bags."""
+        # Check if user is admin
+        if request.user.role != 'ADMIN':
+            return Response(
+                {"error": "Only admins can update the no_of_bags field"},
+                status=status.HTTP_403_FORBIDDEN
+            )
+        
+        return super().partial_update(request, *args, **kwargs)
+
+
+class AdminMoistureDeductionViewSet(viewsets.ModelViewSet):
+    """Admin ViewSet for moisture deductions - allows updating no_of_bags field."""
+    
+    queryset = MoistureDeduction.objects.all()
+    serializer_class = AdminMoistureDeductionSerializer
+    permission_classes = [IsAuthenticated]
+    filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
+    filterset_fields = ['deduction', 'stack_no']
+    search_fields = ['remark']
+    ordering_fields = ['created_at', 'moisture_percentage', 'deduction_percentage']
+    ordering = ['-created_at']
+    
+    def update(self, request, *args, **kwargs):
+        """Override update to only allow admins to modify no_of_bags."""
+        # Check if user is admin
+        if request.user.role != 'ADMIN':
+            return Response(
+                {"error": "Only admins can update the no_of_bags field"},
+                status=status.HTTP_403_FORBIDDEN
+            )
+        
+        return super().update(request, *args, **kwargs)
+    
+    def partial_update(self, request, *args, **kwargs):
+        """Override partial_update to only allow admins to modify no_of_bags."""
+        # Check if user is admin
+        if request.user.role != 'ADMIN':
+            return Response(
+                {"error": "Only admins can update the no_of_bags field"},
+                status=status.HTTP_403_FORBIDDEN
+            )
+        
+        return super().partial_update(request, *args, **kwargs)
+
+
+class AdminExtraDeductionViewSet(viewsets.ModelViewSet):
+    """Admin ViewSet for extra deductions - allows updating no_of_bags field."""
+    
+    queryset = ExtraDeduction.objects.all()
+    serializer_class = AdminExtraDeductionSerializer
+    permission_classes = [IsAuthenticated]
+    filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
+    filterset_fields = ['deduction']
+    search_fields = ['remark']
+    ordering_fields = ['created_at', 'deduction_percentage']
+    ordering = ['-created_at']
+    
+    def update(self, request, *args, **kwargs):
+        """Override update to only allow admins to modify no_of_bags."""
+        # Check if user is admin
+        if request.user.role != 'ADMIN':
+            return Response(
+                {"error": "Only admins can update the no_of_bags field"},
+                status=status.HTTP_403_FORBIDDEN
+            )
+        
+        return super().update(request, *args, **kwargs)
+    
+    def partial_update(self, request, *args, **kwargs):
+        """Override partial_update to only allow admins to modify no_of_bags."""
+        # Check if user is admin
+        if request.user.role != 'ADMIN':
+            return Response(
+                {"error": "Only admins can update the no_of_bags field"},
+                status=status.HTTP_403_FORBIDDEN
+            )
+        
+        return super().partial_update(request, *args, **kwargs) 

@@ -7,7 +7,10 @@ from .views import (
     ProteinDeductionViewSet,
     MoistureDeductionViewSet,
     BardanaDeductionViewSet,
-    ExtraDeductionViewSet
+    ExtraDeductionViewSet,
+    AdminProteinDeductionViewSet,
+    AdminMoistureDeductionViewSet,
+    AdminExtraDeductionViewSet
 )
 
 app_name = 'weight_bridge'
@@ -21,6 +24,9 @@ router.register(r'protein-deductions', ProteinDeductionViewSet, basename='protei
 router.register(r'moisture-deductions', MoistureDeductionViewSet, basename='moisture-deduction')
 router.register(r'bardana-deductions', BardanaDeductionViewSet, basename='bardana-deduction')
 router.register(r'extra-deductions', ExtraDeductionViewSet, basename='extra-deduction')
+router.register(r'admin/protein-deductions', AdminProteinDeductionViewSet, basename='admin-protein-deduction')
+router.register(r'admin/moisture-deductions', AdminMoistureDeductionViewSet, basename='admin-moisture-deduction')
+router.register(r'admin/extra-deductions', AdminExtraDeductionViewSet, basename='admin-extra-deduction')
 
 urlpatterns = [
     path('', include(router.urls)),

@@ -75,20 +75,20 @@ class WeightBridgeEntry(models.Model):
     )
     
     # Additional fields from schema
+    total_amt = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        validators=[MinValueValidator(Decimal('0.00'))],
+        default=Decimal('0.00'),
+        help_text="Total amount for this delivery"
+    )
+    
     bill_amount = models.DecimalField(
         max_digits=10,
         decimal_places=2,
         validators=[MinValueValidator(Decimal('0.00'))],
         default=Decimal('0.00'),
         help_text="Bill amount for this delivery"
-    )
-    
-    total_amt = models.DecimalField(
-        max_digits=10,
-        decimal_places=2,
-        validators=[MinValueValidator(Decimal('0.00'))],
-        default=Decimal('0.00'),
-        help_text="Total amount for this delivery (manual entry)"
     )
     
     bag_quantity = models.IntegerField(
@@ -157,14 +157,38 @@ class WeightBridgeEntry(models.Model):
         ]
     
     def save(self, *args, **kwargs):
-        """Calculate net_weight before saving."""
-        # Only calculate net_weight if tare_weight is set (not 0)
-        if self.tare_weight > 0:
-            self.net_weight = self.gross_weight - self.tare_weight
-        else:
-            # If tare_weight is 0, net_weight should also be 0 initially
-            self.net_weight = Decimal('0.00')
+        """Calculate net_weight and total_amt before saving."""
+        # Calculate net_weight: gross_weight - tare_weight - (bag_quantity * 0.665)
+        bag_weight = Decimal(str(self.bag_quantity)) * Decimal('0.665')
+        self.net_weight = self.gross_weight - self.tare_weight - bag_weight
+        
+        # Calculate total_amt: po_rate * bill_weight
+        po_rate = self.get_po_rate()
+        self.total_amt = po_rate * self.bill_weight
+        
         super().save(*args, **kwargs)
+    
+    def get_po_rate(self):
+        """Get the rate from the associated purchase order."""
+        try:
+            # Get the PO number from the weight entry
+            po_no = self.po_no
+            if not po_no:
+                # If no PO number, use the rate field as fallback
+                return self.rate if self.rate > 0 else Decimal('0.00')
+            
+            # Find the purchase order and get the rate from its order items
+            from apps.purchase_orders.models import PurchaseOrder
+            po = PurchaseOrder.objects.filter(po_no=po_no).first()
+            if po and po.order_items.exists():
+                # Get the first order item's rate (assuming single product per PO)
+                return po.order_items.first().rate
+            else:
+                # If PO not found or no order items, use the rate field as fallback
+                return self.rate if self.rate > 0 else Decimal('0.00')
+        except Exception:
+            # If any error occurs, use the rate field as fallback
+            return self.rate if self.rate > 0 else Decimal('0.00')
     
     def __str__(self):
         return f"Vehicle {self.vehicle_no} - {self.supplier.name} ({self.entry_time.strftime('%Y-%m-%d %H:%M')})"
@@ -282,11 +306,11 @@ class WeightBridgeDeduction(models.Model):
         help_text="Associated weight bridge entry"
     )
     
-    # Status fields
+    # Status fields (admin only)
     op_inop = models.CharField(
         max_length=4,
         choices=OP_INOP_CHOICES,
-        help_text="OP/INOP status"
+        help_text="OP/INOP status (admin only)"
     )
     
     # Total calculations
@@ -298,12 +322,37 @@ class WeightBridgeDeduction(models.Model):
         help_text="Total deduction amount from all deduction types"
     )
     
-    final_amount = models.DecimalField(
+    # New fields
+    quality_deduction = models.DecimalField(
         max_digits=10,
         decimal_places=2,
         default=Decimal('0.00'),
         validators=[MinValueValidator(Decimal('0.00'))],
-        help_text="Final amount after all deductions"
+        help_text="Quality deduction amount (auto-calculated: sum of all protein + moisture + extra deduction amounts)"
+    )
+    
+    bardana_deduction = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        default=Decimal('0.00'),
+        validators=[MinValueValidator(Decimal('0.00'))],
+        help_text="Bardana deduction amount"
+    )
+    
+    bal_sauda = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        default=Decimal('0.00'),
+        validators=[MinValueValidator(Decimal('0.00'))],
+        help_text="Bal sauda amount"
+    )
+    
+    bill_extra = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        default=Decimal('0.00'),
+        validators=[MinValueValidator(Decimal('0.00'))],
+        help_text="Bill extra amount (auto-calculated: bill_amount - total_amt if > 50, else 0)"
     )
     
     # Timestamps
@@ -343,40 +392,157 @@ class WeightBridgeDeduction(models.Model):
         self.dalali_amount = dalali_factor * bill_weight
         self.labour_amount = dalali_factor * bill_weight
         
-        # Add dalali and labour amounts to total
+        # Auto-calculate bill_extra: bill_amount - total_amt
+        self.bill_extra = self.calculate_bill_extra()
+        
+        # Auto-calculate CD1 amount based on broker's percentage
+        self.cd1_percentage_amount = self.calculate_cd1_amount()
+        
+        # New formula: quality_deduction + bardana_deduction + dalali_amount + bal_sauda + bill_extra + variation_deduction_amount + labour_amount
+        # Note: cd1_percentage_amount is NOT included in total deduction
+        total += self.quality_deduction
+        total += self.bardana_deduction
         total += self.dalali_amount
+        total += self.bal_sauda
+        total += self.bill_extra
+        total += self.variation_deduction_amount
         total += self.labour_amount
         
-        # Calculate protein deductions (percentage-based)
-        for protein_deduction in self.protein_deductions.all():
-            # Calculate amount from percentage: (deduction_percentage / 100) * bill_weight
-            protein_amount = (protein_deduction.deduction_percentage / Decimal('100.00')) * bill_weight
-            total += protein_amount
-        
-        # Calculate moisture deductions (percentage-based)
-        for moisture_deduction in self.moisture_deductions.all():
-            # Calculate amount from percentage: (deduction_percentage / 100) * bill_weight
-            moisture_amount = (moisture_deduction.deduction_percentage / Decimal('100.00')) * bill_weight
-            total += moisture_amount
-        
-        # Sum bardana deductions (amount-based)
-        for bardana_deduction in self.bardana_deductions.all():
-            total += bardana_deduction.deduction_amount
-        
-        # Calculate extra deductions (percentage-based)
-        for extra_deduction in self.extra_deductions.all():
-            # Calculate amount from percentage: (deduction_percentage / 100) * bill_weight
-            extra_amount = (extra_deduction.deduction_percentage / Decimal('100.00')) * bill_weight
-            total += extra_amount
-        
-        # Add other fixed amounts
-        total += self.variation_deduction_amount
-        total += self.tds_amount
-        total += self.cd1_percentage_amount
+        # Note: Protein, moisture, extra, and bardana deductions are now calculated separately
+        # and their amounts are included in the respective fields above
         
         self.total_deduction_amount = total
-        self.final_amount = self.weight_entry.total_amt - total
         return total
+    
+    def calculate_bill_extra(self):
+        """Auto-calculate bill_extra: bill_amount - total_amt."""
+        try:
+            bill_amount = self.weight_entry.bill_amount or Decimal('0.00')
+            total_amt = self.weight_entry.total_amt or Decimal('0.00')
+            
+            # Calculate: bill_amount - total_amt
+            bill_extra = bill_amount - total_amt
+            
+            # If bill_amount - total_amt > 50, return the difference, else return 0
+            if bill_extra > Decimal('50.00'):
+                return bill_extra
+            else:
+                return Decimal('0.00')
+        except Exception:
+            return Decimal('0.00')
+    
+    def get_broker_from_po(self):
+        """Get broker from purchase order created by."""
+        try:
+            po_no = self.weight_entry.po_no
+            if not po_no:
+                return None
+            
+            # Import here to avoid circular imports
+            from apps.purchase_orders.models import PurchaseOrder
+            
+            # Get purchase order
+            purchase_order = PurchaseOrder.objects.filter(po_no=po_no).first()
+            if not purchase_order:
+                return None
+            
+            # Get user who created the PO
+            created_by_user = purchase_order.created_by
+            if not created_by_user or created_by_user.role != 'BROKER':
+                return None
+            
+            # Get broker profile
+            from apps.users.models import Broker
+            broker = Broker.objects.filter(user=created_by_user).first()
+            return broker
+            
+        except Exception:
+            return None
+    
+    def calculate_cd1_amount(self):
+        """Calculate CD1 percentage amount based on broker's CD1 percentage."""
+        try:
+            # Get broker from purchase order
+            broker = self.get_broker_from_po()
+            if not broker:
+                return Decimal('0.00')
+            
+            # Get bill amount
+            bill_amount = self.weight_entry.bill_amount or Decimal('0.00')
+            
+            # Calculate CD1 amount: bill_amount * (cd1_percentage / 100)
+            cd1_amount = bill_amount * (broker.cd1_percentage / Decimal('100.00'))
+            
+            return cd1_amount
+            
+        except Exception:
+            return Decimal('0.00')
+    
+    def calculate_tds_amount(self):
+        """Calculate TDS amount based on OP/INOP status."""
+        try:
+            # Get bill amount
+            bill_amount = self.weight_entry.bill_amount or Decimal('0.00')
+            
+            # Calculate TDS based on op_inop status
+            if self.op_inop == 'inop':
+                # INOP: bill_amount * 5%
+                tds_amount = bill_amount * Decimal('0.05')
+            else:
+                # OP: bill_amount * 0.11%
+                tds_amount = bill_amount * Decimal('0.0011')
+            
+            # Round to 2 decimal places
+            tds_amount = round(tds_amount, 2)
+            
+            return Decimal(str(tds_amount))
+            
+        except Exception:
+            return Decimal('0.00')
+    
+    def calculate_quality_deduction(self):
+        """Calculate quality deduction by summing all protein, moisture, and extra deduction amounts."""
+        try:
+            total_quality_deduction = Decimal('0.00')
+            
+            # Sum all protein deduction amounts
+            protein_sum = self.protein_deductions.aggregate(
+                total=models.Sum('deduction_amount')
+            )['total'] or Decimal('0.00')
+            
+            # Sum all moisture deduction amounts
+            moisture_sum = self.moisture_deductions.aggregate(
+                total=models.Sum('deduction_amount')
+            )['total'] or Decimal('0.00')
+            
+            # Sum all extra deduction amounts
+            extra_sum = self.extra_deductions.aggregate(
+                total=models.Sum('deduction_amount')
+            )['total'] or Decimal('0.00')
+            
+            # Total quality deduction = protein + moisture + extra
+            total_quality_deduction = protein_sum + moisture_sum + extra_sum
+            
+            return total_quality_deduction
+            
+        except Exception:
+            return Decimal('0.00')
+    
+    def save(self, *args, **kwargs):
+        """Override save to auto-calculate quality deduction, CD1 amount, TDS amount and total deduction."""
+        # Auto-calculate quality deduction (sum of protein + moisture + extra)
+        self.quality_deduction = self.calculate_quality_deduction()
+        
+        # Auto-calculate CD1 amount
+        self.cd1_percentage_amount = self.calculate_cd1_amount()
+        
+        # Auto-calculate TDS amount
+        self.tds_amount = self.calculate_tds_amount()
+        
+        # Calculate total deduction
+        self.calculate_total_deduction()
+        
+        super().save(*args, **kwargs)
 
     # Measurement field
     hecto_litre_weight = models.DecimalField(
@@ -426,7 +592,7 @@ class WeightBridgeDeduction(models.Model):
         decimal_places=2,
         default=Decimal('0.00'),
         validators=[MinValueValidator(Decimal('0.00'))],
-        help_text="TDS amount"
+        help_text="TDS amount (auto-calculated: INOP=bill_amount*5%, OP=bill_amount*0.11%, rounded to 2 decimals)"
     )
     
     cd1_percentage_amount = models.DecimalField(
@@ -434,7 +600,7 @@ class WeightBridgeDeduction(models.Model):
         decimal_places=2,
         default=Decimal('0.00'),
         validators=[MinValueValidator(Decimal('0.00'))],
-        help_text="CD1% amount"
+        help_text="CD1% amount (auto-calculated: bill_amount * broker_cd1_percentage / 100)"
     )
 
 
@@ -482,6 +648,20 @@ class ProteinDeduction(models.Model):
         help_text="Deduction percentage for this protein stack"
     )
     
+    no_of_bags = models.IntegerField(
+        validators=[MinValueValidator(0)],
+        default=0,
+        help_text="Number of bags for this protein stack (admin only)"
+    )
+    
+    deduction_amount = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        default=Decimal('0.00'),
+        validators=[MinValueValidator(Decimal('0.00'))],
+        help_text="Deduction amount for this protein stack"
+    )
+    
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
     
@@ -493,6 +673,37 @@ class ProteinDeduction(models.Model):
     
     def __str__(self):
         return f"Protein Stack {self.stack_no} - {self.protein_percentage}% - {self.deduction_percentage}%"
+    
+    def calculate_deduction_amount(self):
+        """Auto-calculate deduction amount: no_of_bags * 60 * rate * deduction_percentage."""
+        try:
+            # Get the rate from the associated purchase order
+            po_rate = self.deduction.weight_entry.get_po_rate()
+            
+            # Calculate: no_of_bags * 60 * rate * deduction_percentage
+            # 60 is the standard bag weight in kg
+            bag_weight_kg = Decimal('60.00')
+            
+            if self.no_of_bags > 0 and po_rate > 0 and self.deduction_percentage > 0:
+                # Convert bag weight to quintals (1 quintal = 100 kg)
+                bag_weight_quintals = bag_weight_kg / Decimal('100.00')
+                
+                # Calculate total weight in quintals
+                total_weight_quintals = Decimal(str(self.no_of_bags)) * bag_weight_quintals
+                
+                # Calculate deduction amount
+                deduction_amount = total_weight_quintals * po_rate * (self.deduction_percentage / Decimal('100.00'))
+                
+                return deduction_amount
+            else:
+                return Decimal('0.00')
+        except Exception:
+            return Decimal('0.00')
+    
+    def save(self, *args, **kwargs):
+        """Auto-calculate deduction_amount before saving."""
+        self.deduction_amount = self.calculate_deduction_amount()
+        super().save(*args, **kwargs)
 
 
 class MoistureDeduction(models.Model):
@@ -539,6 +750,20 @@ class MoistureDeduction(models.Model):
         help_text="Deduction percentage for this moisture stack"
     )
     
+    no_of_bags = models.IntegerField(
+        validators=[MinValueValidator(0)],
+        default=0,
+        help_text="Number of bags for this moisture stack (admin only)"
+    )
+    
+    deduction_amount = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        default=Decimal('0.00'),
+        validators=[MinValueValidator(Decimal('0.00'))],
+        help_text="Deduction amount for this moisture stack"
+    )
+    
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
     
@@ -550,6 +775,37 @@ class MoistureDeduction(models.Model):
     
     def __str__(self):
         return f"Moisture Stack {self.stack_no} - {self.moisture_percentage}% - {self.deduction_percentage}%"
+    
+    def calculate_deduction_amount(self):
+        """Auto-calculate deduction amount: no_of_bags * 60 * rate * deduction_percentage."""
+        try:
+            # Get the rate from the associated purchase order
+            po_rate = self.deduction.weight_entry.get_po_rate()
+            
+            # Calculate: no_of_bags * 60 * rate * deduction_percentage
+            # 60 is the standard bag weight in kg
+            bag_weight_kg = Decimal('60.00')
+            
+            if self.no_of_bags > 0 and po_rate > 0 and self.deduction_percentage > 0:
+                # Convert bag weight to quintals (1 quintal = 100 kg)
+                bag_weight_quintals = bag_weight_kg / Decimal('100.00')
+                
+                # Calculate total weight in quintals
+                total_weight_quintals = Decimal(str(self.no_of_bags)) * bag_weight_quintals
+                
+                # Calculate deduction amount
+                deduction_amount = total_weight_quintals * po_rate * (self.deduction_percentage / Decimal('100.00'))
+                
+                return deduction_amount
+            else:
+                return Decimal('0.00')
+        except Exception:
+            return Decimal('0.00')
+    
+    def save(self, *args, **kwargs):
+        """Auto-calculate deduction_amount before saving."""
+        self.deduction_amount = self.calculate_deduction_amount()
+        super().save(*args, **kwargs)
 
 
 class BardanaDeduction(models.Model):
@@ -558,9 +814,13 @@ class BardanaDeduction(models.Model):
     """
     
     BAG_TYPES = [
-        ('jute', 'Jute'),
-        ('plastic', 'Plastic'),
-        ('other', 'Other'),
+        ('0', '0'),
+        ('2', '2'),
+        ('3', '3'),
+        ('4', '4'),
+        ('5', '5'),
+        ('6', '6'),
+        ('7', '7'),
     ]
     
     QUALITY_CHOICES = [
@@ -623,6 +883,26 @@ class BardanaDeduction(models.Model):
     
     def __str__(self):
         return f"Bardana {self.number_of_bags} {self.get_bag_type_display()} - {self.get_quality_display()} - ₹{self.deduction_amount}"
+    
+    def calculate_deduction_amount(self):
+        """Auto-calculate deduction amount: number_of_bags * bag_type_value."""
+        try:
+            # bag_type is stored as string, convert to integer for calculation
+            bag_type_value = int(self.bag_type)
+            
+            # Calculate: number_of_bags * bag_type_value
+            if self.number_of_bags > 0 and bag_type_value > 0:
+                deduction_amount = Decimal(str(self.number_of_bags)) * Decimal(str(bag_type_value))
+                return deduction_amount
+            else:
+                return Decimal('0.00')
+        except (ValueError, TypeError):
+            return Decimal('0.00')
+    
+    def save(self, *args, **kwargs):
+        """Auto-calculate deduction_amount before saving."""
+        self.deduction_amount = self.calculate_deduction_amount()
+        super().save(*args, **kwargs)
 
 
 class ExtraDeduction(models.Model):
@@ -655,6 +935,20 @@ class ExtraDeduction(models.Model):
         help_text="Deduction percentage for this extra deduction"
     )
     
+    no_of_bags = models.IntegerField(
+        validators=[MinValueValidator(0)],
+        default=0,
+        help_text="Number of bags for this extra deduction (admin only)"
+    )
+    
+    deduction_amount = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        default=Decimal('0.00'),
+        validators=[MinValueValidator(Decimal('0.00'))],
+        help_text="Deduction amount for this extra deduction"
+    )
+    
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
     
@@ -664,4 +958,35 @@ class ExtraDeduction(models.Model):
         verbose_name_plural = 'Extra Deductions'
     
     def __str__(self):
-        return f"Extra - {self.remark[:50]} - {self.deduction_percentage}%" 
+        return f"Extra - {self.remark[:50]} - {self.deduction_percentage}%"
+    
+    def calculate_deduction_amount(self):
+        """Auto-calculate deduction amount: no_of_bags * 60 * rate * deduction_percentage."""
+        try:
+            # Get the rate from the associated purchase order
+            po_rate = self.deduction.weight_entry.get_po_rate()
+            
+            # Calculate: no_of_bags * 60 * rate * deduction_percentage
+            # 60 is the standard bag weight in kg
+            bag_weight_kg = Decimal('60.00')
+            
+            if self.no_of_bags > 0 and po_rate > 0 and self.deduction_percentage > 0:
+                # Convert bag weight to quintals (1 quintal = 100 kg)
+                bag_weight_quintals = bag_weight_kg / Decimal('100.00')
+                
+                # Calculate total weight in quintals
+                total_weight_quintals = Decimal(str(self.no_of_bags)) * bag_weight_quintals
+                
+                # Calculate deduction amount
+                deduction_amount = total_weight_quintals * po_rate * (self.deduction_percentage / Decimal('100.00'))
+                
+                return deduction_amount
+            else:
+                return Decimal('0.00')
+        except Exception:
+            return Decimal('0.00')
+    
+    def save(self, *args, **kwargs):
+        """Auto-calculate deduction_amount before saving."""
+        self.deduction_amount = self.calculate_deduction_amount()
+        super().save(*args, **kwargs) 

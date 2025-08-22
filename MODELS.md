@@ -35,13 +35,13 @@ The Weight Bridge module manages vehicle weight measurements, deductions, and re
 | `vehicle_no` | CharField(20) | Indexed | Vehicle registration number |
 | `gross_weight` | DecimalField(10,2) | Min: 0.00 | Gross weight of vehicle with load |
 | `tare_weight` | DecimalField(10,2) | Min: 0.00, Default: 0.00 | Tare weight of empty vehicle |
-| `net_weight` | DecimalField(10,2) | Min: 0.00, Auto-calculated | Net weight of cargo (gross - tare) |
+| `net_weight` | DecimalField(10,2) | Min: 0.00, Auto-calculated | Net weight of cargo (gross - tare - bag_weight) |
 | `bill_weight` | DecimalField(10,2) | Min: 0.00, Default: 0.00 | Bill weight used for invoicing |
 | `supplier` | ForeignKey | Required | Associated supplier |
 | `entry_time` | DateTimeField | Indexed | Time when weight entry was recorded |
-| `total_amt` | DecimalField(10,2) | Min: 0.00, Default: 0.00 | Total amount for this delivery |
+| `total_amt` | DecimalField(10,2) | Min: 0.00, Auto-calculated | Total amount for this delivery (po_rate * bill_weight) |
 | `bag_quantity` | IntegerField | Min: 0, Default: 0 | Number of bags |
-| `rate` | DecimalField(10,2) | Min: 0.00, Default: 0.00 | Rate per unit |
+| `rate` | DecimalField(10,2) | Min: 0.00, Default: 0.00 | Rate per unit (fallback if PO not available) |
 | `po_no` | CharField(50) | Optional, Indexed | Purchase Order number |
 | `bill_no` | CharField(50) | Optional, Indexed | Bill/Invoice number |
 | `bill_amount` | Removed |  | Removed from model |
@@ -58,8 +58,14 @@ The Weight Bridge module manages vehicle weight measurements, deductions, and re
 ### Methods
 
 #### `save()`
-- Automatically calculates `net_weight` when `tare_weight` is set
-- Formula: `net_weight = gross_weight - tare_weight`
+- Automatically calculates `net_weight` and `total_amt`
+- Formula: `net_weight = gross_weight - tare_weight - (bag_quantity * 0.665)`
+- Formula: `total_amt = po_rate * bill_weight`
+
+#### `get_po_rate()`
+- Gets the rate from the associated purchase order
+- Falls back to the `rate` field if PO is not available
+- Returns the rate per quintal for calculations
 
 #### `__str__()`
 - Returns: `"Vehicle {vehicle_no} - {supplier.name} ({entry_time})"`
@@ -73,16 +79,19 @@ entry = WeightBridgeEntry.objects.create(
     gross_weight=Decimal("5000.00"),
     supplier=supplier,
     entry_time=timezone.now(),
-    total_amt=Decimal("50000.00"),
     bag_quantity=100,
-    rate=Decimal("500.00"),
-    po_no="PO-2024-0001"
+    rate=Decimal("500.00"),  # Fallback rate
+    po_no="PO-2024-0001",
+    bill_weight=Decimal("4500.00")
 )
 
-# When truck leaves, set tare weight
-entry.tare_weight = Decimal("2000.00")
+# Auto-calculated values:
+# net_weight = 5000.00 - 2000.00 - (100 * 0.665) = 5000.00 - 2000.00 - 66.5 = 2933.50
+# total_amt = po_rate * 4500.00 (if PO rate is 500, then 500 * 4500 = 2250000.00)
+
+# When truck leaves, set truckout status
 entry.truckout = True
-entry.save()  # This will auto-calculate net_weight = 3000.00
+entry.save()  # This will auto-calculate net_weight and total_amt
 ```
 
 ---
@@ -183,24 +192,27 @@ config = DeductionConfig.objects.create(
 ## WeightBridgeDeduction
 
 **Table**: `weight_bridge_deductions`  
-**Description**: Main deduction table serving as central reference for all deduction types.
+**Description**: Main deduction table serving as central reference for all deduction types. Contains auto-calculated fields and links to specific deduction type tables.
 
 ### Fields
 
 | Field | Type | Constraints | Description |
 |-------|------|-------------|-------------|
-| `deduction_id` | UUID | Primary Key, Auto-generated | Unique identifier |
+| `deduction_id` | UUIDField | Primary Key, Auto-generated | Unique identifier |
 | `weight_entry` | OneToOneField | Required | Associated weight bridge entry |
-| `op_inop` | CharField(4) | Choices: op/inop | OP/INOP status |
-| `hecto_litre_weight` | DecimalField(6,2) | Optional, Min: 0.00 | Hectolitre weight |
-| `dalali_amount` | DecimalField(10,2) | Min: 0.00, Default: 0.00 | Dalali/commission amount |
-| `variation` | DecimalField(10,2) | Min: 0.00, Default: 0.00 | Variation value |
-| `variation_deduction_amount` | DecimalField(10,2) | Min: 0.00, Default: 0.00 | Variation deduction |
-| `labour_amount` | DecimalField(10,2) | Min: 0.00, Default: 0.00 | Labour/handling charge |
-| `tds_amount` | DecimalField(10,2) | Min: 0.00, Default: 0.00 | TDS amount |
-| `cd1_percentage_amount` | DecimalField(10,2) | Min: 0.00, Default: 0.00 | CD1% amount |
-| `total_deduction_amount` | DecimalField(10,2) | Min: 0.00, Default: 0.00 | Total deduction amount |
-| `final_amount` | DecimalField(10,2) | Min: 0.00, Default: 0.00 | Final amount after deductions |
+| `op_inop` | CharField(4) | Choices: op/inop | OP/INOP status (admin only) |
+| `quality_deduction` | DecimalField(10,2) | Min: 0.00, Default: 0.00 | Quality deduction amount (auto-calculated: sum of all protein + moisture + extra deduction amounts) |
+| `bardana_deduction` | DecimalField(10,2) | Min: 0.00, Default: 0.00 | Bardana deduction amount |
+| `bal_sauda` | DecimalField(10,2) | Min: 0.00, Default: 0.00 | Bal sauda amount |
+| `bill_extra` | DecimalField(10,2) | Min: 0.00, Default: 0.00 | Bill extra amount (auto-calculated: bill_amount - total_amt if > 50, else 0) |
+| `hecto_litre_weight` | DecimalField(6,2) | Optional, Min: 0.00 | Hectolitre weight (optional) |
+| `dalali_amount` | DecimalField(10,2) | Min: 0.00, Default: 0.00 | Dalali/commission amount (auto-calculated: dalali_factor * bill_weight) |
+| `variation` | DecimalField(10,2) | Min: 0.00, Default: 0.00 | Variation value (weight/amount variation) |
+| `variation_deduction_amount` | DecimalField(10,2) | Min: 0.00, Default: 0.00 | Deduction amount due to variation |
+| `labour_amount` | DecimalField(10,2) | Min: 0.00, Default: 0.00 | Labour/handling charge (auto-calculated: dalali_factor * bill_weight) |
+| `tds_amount` | DecimalField(10,2) | Min: 0.00, Default: 0.00 | TDS amount (auto-calculated: INOP=bill_amount*5%, OP=bill_amount*0.11%, rounded to 2 decimals) |
+| `cd1_percentage_amount` | DecimalField(10,2) | Min: 0.00, Default: 0.00 | CD1% amount (auto-calculated: bill_amount * broker_cd1_percentage / 100, NOT included in total deduction) |
+| `total_deduction_amount` | DecimalField(10,2) | Min: 0.00, Default: 0.00 | Total deduction amount (auto-calculated) |
 | `created_at` | DateTimeField | Auto-created | Creation timestamp |
 | `updated_at` | DateTimeField | Auto-updated | Last update timestamp |
 

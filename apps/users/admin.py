@@ -2,7 +2,7 @@ from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 from django.contrib.auth.forms import UserChangeForm, UserCreationForm
 from django import forms
-from .models import User
+from .models import User, Broker
 
 
 class CustomUserCreationForm(UserCreationForm):
@@ -80,4 +80,36 @@ class UserAdmin(BaseUserAdmin):
         """
         updated = queryset.update(is_active=False)
         self.message_user(request, f'{updated} users have been deactivated.')
-    deactivate_users.short_description = "Deactivate selected users" 
+    deactivate_users.short_description = "Deactivate selected users"
+
+
+@admin.register(Broker)
+class BrokerAdmin(admin.ModelAdmin):
+    """
+    Broker admin interface.
+    """
+    list_display = ('broker_id', 'name', 'user', 'cd1_percentage', 'created_at')
+    list_filter = ('cd1_percentage', 'created_at')
+    search_fields = ('name', 'user__email', 'user__name')
+    ordering = ('name',)
+    
+    fieldsets = (
+        ('Basic Information', {
+            'fields': ('broker_id', 'user', 'name')
+        }),
+        ('Broker Details', {
+            'fields': ('cd1_percentage',)
+        }),
+        ('Timestamps', {
+            'fields': ('created_at', 'updated_at'),
+            'classes': ('collapse',)
+        }),
+    )
+    
+    readonly_fields = ('broker_id', 'created_at', 'updated_at')
+    
+    def get_queryset(self, request):
+        """
+        Filter to show only brokers (users with BROKER role).
+        """
+        return super().get_queryset(request).filter(user__role='BROKER') 

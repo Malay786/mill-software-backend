@@ -228,29 +228,83 @@ config = DeductionConfig.objects.create(
 #### `calculate_total_deduction()`
 Calculates total deduction amount from all related deduction types:
 
-1. **Dalali & Labour**: `dalali_factor * bill_weight`
-2. **Protein Deductions**: `(deduction_percentage / 100) * bill_weight`
-3. **Moisture Deductions**: `(deduction_percentage / 100) * bill_weight`
-4. **Bardana Deductions**: Direct amount addition
-5. **Extra Deductions**: `(deduction_percentage / 100) * bill_weight`
-6. **Other Amounts**: Variation, TDS, CD1% amounts
+**Formula**: `quality_deduction + bardana_deduction + dalali_amount + bal_sauda + bill_extra + variation_deduction_amount + labour_amount`
 
-**Formula**: `final_amount = total_amt - total_deduction_amount`
+**Note**: CD1 percentage amount is NOT included in total deduction.
+
+#### `calculate_quality_deduction()`
+Calculates quality deduction by summing all protein, moisture, and extra deduction amounts:
+
+**Formula**: `sum(protein_deductions.deduction_amount) + sum(moisture_deductions.deduction_amount) + sum(extra_deductions.deduction_amount)`
+
+#### `calculate_bill_extra()`
+Auto-calculates bill extra amount:
+
+**Formula**: `bill_amount - total_amt` (if > 50, else 0)
+
+#### `calculate_cd1_amount()`
+Calculates CD1 percentage amount based on broker's CD1 percentage:
+
+**Formula**: `bill_amount * (broker_cd1_percentage / 100)`
+
+**Process**:
+1. Get broker from purchase order (`po_no` → `PurchaseOrder.created_by` → `Broker`)
+2. Get broker's CD1 percentage
+3. Calculate: `bill_amount * (cd1_percentage / 100)`
+
+#### `calculate_tds_amount()`
+Calculates TDS amount based on OP/INOP status:
+
+**Formula**: 
+- **INOP**: `bill_amount * 5%` (rounded to 2 decimals)
+- **OP**: `bill_amount * 0.11%` (rounded to 2 decimals)
+
+#### `get_broker_from_po()`
+Gets broker from purchase order created by:
+
+**Process**:
+1. Get `po_no` from weight entry
+2. Find purchase order by `po_no`
+3. Get user who created the PO
+4. Verify user role is 'BROKER'
+5. Return broker profile
+
+#### `save()`
+Override save method to auto-calculate all amounts:
+
+**Auto-calculations**:
+1. Quality deduction (sum of protein + moisture + extra)
+2. CD1 amount (based on broker's percentage)
+3. TDS amount (based on OP/INOP status)
+4. Total deduction amount
 
 ### Usage Example
 
 ```python
-# Create main deduction
+from decimal import Decimal
+from apps.weight_bridge.models import WeightBridgeDeduction
+
+# Create main deduction (auto-calculations happen on save)
 deduction = WeightBridgeDeduction.objects.create(
     weight_entry=weight_entry,
     op_inop='op',
-    tds_amount=Decimal('50.00'),
-    cd1_percentage_amount=Decimal('25.00')
+    bardana_deduction=Decimal('100.00'),
+    bal_sauda=Decimal('25.00')
 )
 
-# Calculate total deductions
-total = deduction.calculate_total_deduction()
-deduction.save()
+# All amounts are auto-calculated on save:
+# - quality_deduction: sum of protein + moisture + extra deductions
+# - cd1_percentage_amount: bill_amount * broker_cd1_percentage / 100
+# - tds_amount: bill_amount * (5% for INOP, 0.11% for OP)
+# - bill_extra: bill_amount - total_amt (if > 50, else 0)
+# - dalali_amount: dalali_factor * bill_weight
+# - labour_amount: dalali_factor * bill_weight
+# - total_deduction_amount: sum of all deduction components
+
+print(f"Quality Deduction: ₹{deduction.quality_deduction}")
+print(f"CD1 Amount: ₹{deduction.cd1_percentage_amount}")
+print(f"TDS Amount: ₹{deduction.tds_amount}")
+print(f"Total Deduction: ₹{deduction.total_deduction_amount}")
 ```
 
 ---
@@ -264,14 +318,28 @@ deduction.save()
 
 | Field | Type | Constraints | Description |
 |-------|------|-------------|-------------|
-| `id` | UUID | Primary Key, Auto-generated | Unique identifier |
+| `id` | UUIDField | Primary Key, Auto-generated | Unique identifier |
 | `deduction` | ForeignKey | Required | Associated main deduction |
 | `stack_no` | IntegerField | Min: 1 | Stack number (1, 2, 3, etc.) |
 | `protein_percentage` | DecimalField(5,2) | Min: 0.00 | Protein percentage for this stack |
 | `remark` | TextField | Optional | Remarks for this protein deduction |
 | `deduction_percentage` | DecimalField(5,2) | Min: 0.00, Default: 0.00 | Deduction percentage |
+| `no_of_bags` | IntegerField | Min: 0, Default: 0 | Number of bags for this protein stack (admin only) |
+| `deduction_amount` | DecimalField(10,2) | Min: 0.00, Default: 0.00 | Deduction amount for this protein stack (auto-calculated) |
 | `created_at` | DateTimeField | Auto-created | Creation timestamp |
 | `updated_at` | DateTimeField | Auto-updated | Last update timestamp |
+
+### Methods
+
+#### `calculate_deduction_amount()`
+Auto-calculates deduction amount for this protein stack:
+
+**Formula**: `no_of_bags * 60 * po_rate * (deduction_percentage / 100)`
+
+**Process**:
+1. Get PO rate from associated weight entry
+2. Calculate: `no_of_bags * 60kg * po_rate * (deduction_percentage / 100)`
+3. Convert to quintals: `(no_of_bags * 60) / 100 * po_rate * (deduction_percentage / 100)`
 
 ### Relationships
 - **Many-to-One**: `WeightBridgeDeduction` (via `deduction` field)
@@ -279,14 +347,21 @@ deduction.save()
 ### Usage Example
 
 ```python
-# Create protein deduction
+from decimal import Decimal
+from apps.weight_bridge.models import ProteinDeduction
+
+# Create protein deduction (auto-calculates deduction_amount on save)
 protein_deduction = ProteinDeduction.objects.create(
     deduction=deduction,
     stack_no=1,
     protein_percentage=Decimal('12.50'),
     deduction_percentage=Decimal('2.00'),
+    no_of_bags=50,
     remark='Stack 1 protein deduction'
 )
+
+# Deduction amount is auto-calculated: 50 * 60 * po_rate * (2.00 / 100)
+print(f"Protein Deduction Amount: ₹{protein_deduction.deduction_amount}")
 ```
 
 ---

@@ -41,6 +41,10 @@ def recalculate_deductions_on_entry_change(sender, instance, created, **kwargs):
                 deduction.quality_deduction = deduction.calculate_quality_deduction()
                 deduction.cd1_percentage_amount = deduction.calculate_cd1_amount()
                 deduction.tds_amount = deduction.calculate_tds_amount()
+                
+                # Explicitly recalculate variation and variation deduction
+                deduction.variation, deduction.variation_deduction_amount = deduction.calculate_variation_and_deduction()
+                
                 deduction.calculate_total_deduction()
                 
                 # Save without triggering signals again
@@ -73,6 +77,10 @@ def recalculate_weight_bridge_deduction(sender, instance, created, **kwargs):
             instance.quality_deduction = instance.calculate_quality_deduction()
             instance.cd1_percentage_amount = instance.calculate_cd1_amount()
             instance.tds_amount = instance.calculate_tds_amount()
+            
+            # Explicitly recalculate variation and variation deduction
+            instance.variation, instance.variation_deduction_amount = instance.calculate_variation_and_deduction()
+            
             instance.calculate_total_deduction()
             
             # Save without triggering signals again

@@ -450,13 +450,13 @@ class WeightBridgeDeduction(models.Model):
                 # INOP: bill_amount * 5%
                 tds_amount = bill_amount * Decimal('0.05')
             else:
-                # OP: bill_amount * 0.11%
-                tds_amount = bill_amount * Decimal('0.0011')
+                # OP: bill_amount * 0.10%
+                tds_amount = bill_amount * Decimal('0.0010')
             
-            # Round to 2 decimal places
-            tds_amount = round(tds_amount, 2)
+            # Always round UP to the next whole number (ceiling function)
+            tds_amount = tds_amount.quantize(Decimal('1'), rounding='ROUND_CEILING')
             
-            return Decimal(str(tds_amount))
+            return tds_amount
             
         except Exception:
             return Decimal('0.00')
@@ -496,8 +496,8 @@ class WeightBridgeDeduction(models.Model):
             bill_weight = self.weight_entry.bill_weight or Decimal('0.00')
             net_weight = self.weight_entry.net_weight or Decimal('0.00')
             
-            # Calculate variation: bill_weight - net_weight
-            variation = bill_weight - net_weight
+            # Calculate variation: ROUND(bill_weight * 100 - net_weight)
+            variation = round(bill_weight * Decimal('100.00') - net_weight)
             
             # Get PO rate for calculation
             po_rate = self.weight_entry.get_po_rate()
@@ -578,7 +578,7 @@ class WeightBridgeDeduction(models.Model):
         decimal_places=2,
         default=Decimal('0.00'),
         validators=[MinValueValidator(Decimal('0.00'))],
-        help_text="TDS amount (auto-calculated: INOP=bill_amount*5%, OP=bill_amount*0.11%, rounded to 2 decimals)"
+        help_text="TDS amount (auto-calculated: INOP=bill_amount*5%, OP=bill_amount*0.10%, rounded to 2 decimals)"
     )
     
     cd1_percentage_amount = models.DecimalField(

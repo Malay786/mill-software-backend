@@ -343,6 +343,18 @@ class OperatorBardanaDeductionInputSerializer(serializers.ModelSerializer):
         fields = [
             'number_of_bags', 'bag_type', 'quality', 'remark'
         ]
+    
+    def validate(self, data):
+        """Validate that plastic bags can only have quality 0 or 7."""
+        bag_type = data.get('bag_type')
+        quality = data.get('quality')
+        
+        if bag_type == 'plastic' and quality not in ['0', '7']:
+            raise serializers.ValidationError({
+                'quality': f"For plastic bags, quality must be either '0' or '7'. Current value: {quality}"
+            })
+        
+        return data
 
 
 class OperatorExtraDeductionInputSerializer(serializers.ModelSerializer):

@@ -78,8 +78,9 @@ def recalculate_weight_bridge_deduction(sender, instance, created, **kwargs):
             instance.cd1_percentage_amount = instance.calculate_cd1_amount()
             instance.tds_amount = instance.calculate_tds_amount()
             
-            # Explicitly recalculate variation and variation deduction
-            instance.variation, instance.variation_deduction_amount = instance.calculate_variation_and_deduction()
+            # NOTE: Variation should NOT be recalculated here as it depends on bill_weight and net_weight
+            # which are in WeightBridgeEntry, not WeightBridgeDeduction
+            # Variation is only recalculated when WeightBridgeEntry changes (in the other signal)
             
             instance.calculate_total_deduction()
             
@@ -91,8 +92,8 @@ def recalculate_weight_bridge_deduction(sender, instance, created, **kwargs):
                 dalali_amount=instance.dalali_amount,
                 labour_amount=instance.labour_amount,
                 bill_extra=instance.bill_extra,
-                variation=instance.variation,
-                variation_deduction_amount=instance.variation_deduction_amount,
+                # Remove variation and variation_deduction_amount from here
+                # as they should only be updated when WeightBridgeEntry changes
                 total_deduction_amount=instance.total_deduction_amount
             )
 
@@ -121,8 +122,8 @@ def recalculate_protein_deduction_and_parent(sender, instance, created, **kwargs
         # Save parent without triggering signals
         WeightBridgeDeduction.objects.filter(pk=parent_deduction.pk).update(
             quality_deduction=parent_deduction.quality_deduction,
-            variation=parent_deduction.variation,
-            variation_deduction_amount=parent_deduction.variation_deduction_amount,
+            # Remove variation and variation_deduction_amount as they should not change
+            # when only quality deductions change
             total_deduction_amount=parent_deduction.total_deduction_amount
         )
 
@@ -140,8 +141,8 @@ def recalculate_parent_after_protein_delete(sender, instance, **kwargs):
         # Save parent without triggering signals
         WeightBridgeDeduction.objects.filter(pk=parent_deduction.pk).update(
             quality_deduction=parent_deduction.quality_deduction,
-            variation=parent_deduction.variation,
-            variation_deduction_amount=parent_deduction.variation_deduction_amount,
+            # Remove variation and variation_deduction_amount as they should not change
+            # when only quality deductions change
             total_deduction_amount=parent_deduction.total_deduction_amount
         )
 
@@ -170,8 +171,8 @@ def recalculate_moisture_deduction_and_parent(sender, instance, created, **kwarg
         # Save parent without triggering signals
         WeightBridgeDeduction.objects.filter(pk=parent_deduction.pk).update(
             quality_deduction=parent_deduction.quality_deduction,
-            variation=parent_deduction.variation,
-            variation_deduction_amount=parent_deduction.variation_deduction_amount,
+            # Remove variation and variation_deduction_amount as they should not change
+            # when only quality deductions change
             total_deduction_amount=parent_deduction.total_deduction_amount
         )
 
@@ -189,8 +190,8 @@ def recalculate_parent_after_moisture_delete(sender, instance, **kwargs):
         # Save parent without triggering signals
         WeightBridgeDeduction.objects.filter(pk=parent_deduction.pk).update(
             quality_deduction=parent_deduction.quality_deduction,
-            variation=parent_deduction.variation,
-            variation_deduction_amount=parent_deduction.variation_deduction_amount,
+            # Remove variation and variation_deduction_amount as they should not change
+            # when only quality deductions change
             total_deduction_amount=parent_deduction.total_deduction_amount
         )
 
@@ -224,8 +225,8 @@ def recalculate_bardana_deduction_and_parent(sender, instance, created, **kwargs
         # Save parent without triggering signals
         WeightBridgeDeduction.objects.filter(pk=parent_deduction.pk).update(
             bardana_deduction=parent_deduction.bardana_deduction,
-            variation=parent_deduction.variation,
-            variation_deduction_amount=parent_deduction.variation_deduction_amount,
+            # Remove variation and variation_deduction_amount as they should not change
+            # when only bardana deductions change
             total_deduction_amount=parent_deduction.total_deduction_amount
         )
 
@@ -248,8 +249,8 @@ def recalculate_parent_after_bardana_delete(sender, instance, **kwargs):
         # Save parent without triggering signals
         WeightBridgeDeduction.objects.filter(pk=parent_deduction.pk).update(
             bardana_deduction=parent_deduction.bardana_deduction,
-            variation=parent_deduction.variation,
-            variation_deduction_amount=parent_deduction.variation_deduction_amount,
+            # Remove variation and variation_deduction_amount as they should not change
+            # when only bardana deductions change
             total_deduction_amount=parent_deduction.total_deduction_amount
         )
 
@@ -278,8 +279,8 @@ def recalculate_extra_deduction_and_parent(sender, instance, created, **kwargs):
         # Save parent without triggering signals
         WeightBridgeDeduction.objects.filter(pk=parent_deduction.pk).update(
             quality_deduction=parent_deduction.quality_deduction,
-            variation=parent_deduction.variation,
-            variation_deduction_amount=parent_deduction.variation_deduction_amount,
+            # Remove variation and variation_deduction_amount as they should not change
+            # when only quality deductions change
             total_deduction_amount=parent_deduction.total_deduction_amount
         )
 
@@ -297,8 +298,8 @@ def recalculate_parent_after_extra_delete(sender, instance, **kwargs):
         # Save parent without triggering signals
         WeightBridgeDeduction.objects.filter(pk=parent_deduction.pk).update(
             quality_deduction=parent_deduction.quality_deduction,
-            variation=parent_deduction.variation,
-            variation_deduction_amount=parent_deduction.variation_deduction_amount,
+            # Remove variation and variation_deduction_amount as they should not change
+            # when only quality deductions change
             total_deduction_amount=parent_deduction.total_deduction_amount
         )
 
@@ -335,8 +336,8 @@ def recalculate_weight_bridge_deductions_on_broker_change(sender, instance, crea
                         cd1_percentage_amount=deduction.cd1_percentage_amount,
                         dalali_amount=deduction.dalali_amount,
                         labour_amount=deduction.labour_amount,
-                        variation=deduction.variation,
-                        variation_deduction_amount=deduction.variation_deduction_amount,
+                        # Remove variation and variation_deduction_amount as broker changes
+                        # don't affect bill_weight or net_weight
                         total_deduction_amount=deduction.total_deduction_amount
                     )
 
@@ -358,8 +359,8 @@ def recalculate_weight_bridge_deductions_on_config_change(sender, instance, crea
                 # Save without triggering signals
                 WeightBridgeDeduction.objects.filter(pk=deduction.pk).update(
                     labour_amount=deduction.labour_amount,
-                    variation=deduction.variation,
-                    variation_deduction_amount=deduction.variation_deduction_amount,
+                    # Remove variation and variation_deduction_amount as labour factor changes
+                    # don't affect bill_weight or net_weight
                     total_deduction_amount=deduction.total_deduction_amount
                 )
 
@@ -379,6 +380,8 @@ def recalculate_weight_bridge_deductions_on_po_change(sender, instance, created,
             for deduction in deductions:
                 # Recalculate CD1 amount and total deduction
                 deduction.cd1_percentage_amount = deduction.calculate_cd1_amount()
+                # Recalculate variation and variation_deduction_amount as PO rate may have changed
+                deduction.variation, deduction.variation_deduction_amount = deduction.calculate_variation_and_deduction()
                 deduction.calculate_total_deduction()
                 
                 # Save without triggering signals

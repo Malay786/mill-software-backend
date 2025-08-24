@@ -38,12 +38,14 @@ class WeightBridgeEntrySerializer(serializers.ModelSerializer):
             'bill_no',
             'truckout',
             'qa_status',
+            'delivery_type',
+            'order',
             'created_at',
             'updated_at'
         ]
         read_only_fields = [
             'weight_entry_id', 'net_weight', 'tare_weight', 'truckout', 
-            'created_at', 'updated_at'
+            'delivery_type', 'order', 'created_at', 'updated_at'
         ]
 
 
@@ -624,7 +626,7 @@ class POComparisonSerializer(serializers.Serializer):
     po_no = serializers.CharField()
     po_total_quantity = serializers.DecimalField(max_digits=10, decimal_places=2)
     po_rate = serializers.DecimalField(max_digits=10, decimal_places=2)
-    delivery_type = serializers.CharField()
+    status = serializers.CharField()
     supplier_name = serializers.CharField()
     po_date = serializers.DateField()
     total_delivered_weight = serializers.DecimalField(max_digits=10, decimal_places=2)
@@ -639,7 +641,7 @@ class POComparisonSummarySerializer(serializers.Serializer):
     po_no = serializers.CharField()
     po_total_quantity = serializers.DecimalField(max_digits=10, decimal_places=2)
     po_rate = serializers.DecimalField(max_digits=10, decimal_places=2)
-    delivery_type = serializers.CharField()
+    status = serializers.CharField()
     supplier_name = serializers.CharField()
     po_date = serializers.DateField()
     total_delivered_weight = serializers.DecimalField(max_digits=10, decimal_places=2)

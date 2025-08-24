@@ -135,6 +135,25 @@ class WeightBridgeEntry(models.Model):
         help_text="Whether this entry has passed QA"
     )
     
+    # Delivery type for this entry
+    delivery_type = models.CharField(
+        max_length=7,
+        choices=[
+            ('PARTIAL', 'Partial'),
+            ('FULL', 'Full'),
+        ],
+        default='PARTIAL',
+        db_index=True,
+        help_text="Delivery type: PARTIAL or FULL based on cumulative delivered weight for the PO"
+    )
+    
+    # Order field to track sequence of entries for each PO
+    order = models.IntegerField(
+        default=1,
+        db_index=True,
+        help_text="Order/sequence number for this entry within its PO (1, 2, 3, etc.)"
+    )
+    
     # Timestamps
     created_at = models.DateTimeField(
         auto_now_add=True,
@@ -157,7 +176,7 @@ class WeightBridgeEntry(models.Model):
         ]
     
     def save(self, *args, **kwargs):
-        """Calculate net_weight and total_amt before saving."""
+        """Calculate net_weight, total_amt, delivery_type, and order before saving."""
         # Calculate net_weight: gross_weight - tare_weight - (bag_quantity * 0.665)
         bag_weight = Decimal(str(self.bag_quantity)) * Decimal('0.665')
         self.net_weight = self.gross_weight - self.tare_weight - bag_weight
@@ -166,7 +185,75 @@ class WeightBridgeEntry(models.Model):
         po_rate = self.get_po_rate()
         self.total_amt = po_rate * self.bill_weight
         
+        # Calculate order if PO number is provided and this is a new entry
+        if self.po_no and not self.pk:  # Only for new entries (not updates)
+            self.order = self.calculate_order()
+        
+        # Calculate delivery_type if PO number is provided
+        if self.po_no and self.bill_weight and self.bill_weight > 0:
+            self.delivery_type = self.calculate_delivery_type()
+        
         super().save(*args, **kwargs)
+    
+    def calculate_order(self) -> int:
+        """
+        Calculate the order number for this entry based on previous entries for the same PO.
+        
+        Returns:
+            Next order number (1, 2, 3, etc.)
+        """
+        try:
+            if not self.po_no:
+                return 1
+            
+            # Count existing entries for this PO
+            existing_count = WeightBridgeEntry.objects.filter(
+                po_no=self.po_no
+            ).count()
+            
+            # Next order number
+            return existing_count + 1
+            
+        except Exception:
+            return 1
+    
+    def calculate_delivery_type(self, variance_quintals: float = 5.0) -> str:
+        """
+        Calculate delivery type for this entry based on cumulative delivered weight.
+        
+        Args:
+            variance_quintals: Fixed variance in quintals allowed (default 5 quintals)
+        
+        Returns:
+            'PARTIAL' or 'FULL' based on delivered weight vs required weight
+        """
+        try:
+            # Get the purchase order
+            from apps.purchase_orders.models import PurchaseOrder
+            po = PurchaseOrder.objects.filter(po_no=self.po_no).first()
+            if not po:
+                return 'PARTIAL'
+            
+            # Calculate total delivered weight including this entry
+            total_delivered = WeightBridgeEntry.objects.filter(
+                po_no=self.po_no,
+                bill_weight__gt=0
+            ).aggregate(
+                total=models.Sum('bill_weight')
+            )['total'] or Decimal('0.00')
+            
+            # Calculate minimum required weight with fixed variance
+            po_quantity = po.total_quantity or Decimal('0.00')
+            min_required = po_quantity - Decimal(str(variance_quintals))
+            
+            # Determine delivery type
+            if total_delivered >= min_required:
+                return 'FULL'
+            else:
+                return 'PARTIAL'
+                
+        except Exception:
+            return 'PARTIAL'
     
     def get_po_rate(self):
         """Get the rate from the associated purchase order."""

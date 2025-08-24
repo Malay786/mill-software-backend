@@ -54,16 +54,16 @@ class IsAdminUser(BasePermission):
         return bool(request.user and request.user.is_authenticated and request.user.role == 'ADMIN')
 
 
-def calculate_delivery_type(po_no: str, variance_kg: float = 5.0) -> str:
+def calculate_po_status(po_no: str, variance_quintals: float = 5.0) -> str:
     """
-    Calculate delivery type for a purchase order based on cumulative delivered weight.
+    Calculate status for a purchase order based on cumulative delivered weight.
     
     Args:
         po_no: Purchase order number
-        variance_kg: Fixed variance in kg allowed (default 5 kg)
+        variance_quintals: Fixed variance in quintals allowed (default 5 quintals)
     
     Returns:
-        'FULL' or 'PARTIAL' based on delivered weight vs required weight
+        'PARTIAL' or 'FULL' based on delivered weight vs required weight
     """
     try:
         # Get the purchase order
@@ -72,10 +72,9 @@ def calculate_delivery_type(po_no: str, variance_kg: float = 5.0) -> str:
             logger.warning(f"Purchase order {po_no} not found")
             return 'PARTIAL'
         
-        # Calculate total delivered weight from all completed deliveries
+        # Calculate total delivered weight from all deliveries (truck in)
         total_delivered = WeightBridgeEntry.objects.filter(
             po_no=po_no,
-            truckout=True,  # Only count completed deliveries
             bill_weight__gt=0
         ).aggregate(
             total=Sum('bill_weight')
@@ -83,19 +82,19 @@ def calculate_delivery_type(po_no: str, variance_kg: float = 5.0) -> str:
         
         # Calculate minimum required weight with fixed variance
         po_quantity = po.total_quantity or Decimal('0.00')
-        min_required = po_quantity - Decimal(str(variance_kg))
+        min_required = po_quantity - Decimal(str(variance_quintals))
         
         logger.info(f"PO {po_no}: Required={po_quantity}, Delivered={total_delivered}, "
-                   f"Min Required={min_required}, Variance={variance_kg} kg")
+                   f"Min Required={min_required}, Variance={variance_quintals} quintals")
         
-        # Determine delivery type
+        # Determine status
         if total_delivered >= min_required:
             return 'FULL'
         else:
             return 'PARTIAL'
             
     except Exception as e:
-        logger.error(f"Error calculating delivery type for PO {po_no}: {str(e)}")
+        logger.error(f"Error calculating status for PO {po_no}: {str(e)}")
         return 'PARTIAL'
 
 
@@ -131,6 +130,43 @@ class WeightBridgeEntryViewSet(viewsets.ModelViewSet):
             queryset = WeightBridgeEntry.objects.all()
         
         return queryset
+    
+    def create(self, request, *args, **kwargs):
+        """Create a new weight bridge entry and update PO status."""
+        # Call the parent create method
+        response = super().create(request, *args, **kwargs)
+        
+        # Update PurchaseOrder status and WeightBridgeEntry delivery_type based on cumulative delivered weight
+        try:
+            # Get the created weight entry from the response
+            weight_entry_data = response.data
+            po_no = weight_entry_data.get('po_no')
+            
+            if po_no and weight_entry_data.get('bill_weight', 0) > 0:
+                # Calculate status using helper function
+                new_status = calculate_po_status(po_no)
+                
+                # Update PO status if it has changed
+                po = PurchaseOrder.objects.filter(po_no=po_no).first()
+                if po and po.status != new_status:
+                    po.status = new_status
+                    po.save(update_fields=['status'])
+                    logger.info(f"Updated PO {po_no} status to {new_status} on truck in")
+                
+                # Update the weight bridge entry's delivery_type
+                weight_entry_id = weight_entry_data.get('weight_entry_id')
+                if weight_entry_id:
+                    weight_entry = WeightBridgeEntry.objects.get(weight_entry_id=weight_entry_id)
+                    # The delivery_type should already be calculated in the model's save method
+                    # But let's ensure it's updated if needed
+                    weight_entry.save()  # This will recalculate delivery_type
+                    logger.info(f"Updated weight entry {weight_entry_id} delivery_type to {weight_entry.delivery_type}")
+        except Exception as e:
+            logger.error(f"Error updating status/delivery_type for PO {po_no}: {str(e)}")
+            # Swallow status computation errors to not block truck in
+            pass
+        
+        return response
     
     @action(detail=True, methods=['get'])
     def deduction(self, request, pk=None):
@@ -659,23 +695,6 @@ class WeightBridgeEntryViewSet(viewsets.ModelViewSet):
             weight_entry.truckout = True
             weight_entry.save()  # This will auto-calculate net_weight
             
-            # Update PurchaseOrder delivery_type based on cumulative delivered weight
-            try:
-                if weight_entry.po_no and weight_entry.bill_weight and weight_entry.bill_weight > 0:
-                    # Calculate delivery type using helper function
-                    delivery_type = calculate_delivery_type(weight_entry.po_no)
-                    
-                    # Update PO delivery type if it has changed
-                    po = PurchaseOrder.objects.filter(po_no=weight_entry.po_no).first()
-                    if po and po.delivery_type != delivery_type:
-                        po.delivery_type = delivery_type
-                        po.save(update_fields=['delivery_type'])
-                        logger.info(f"Updated PO {weight_entry.po_no} delivery type to {delivery_type}")
-            except Exception as e:
-                logger.error(f"Error updating delivery type for PO {weight_entry.po_no}: {str(e)}")
-                # Swallow delivery_type computation errors to not block truck_out
-                pass
-            
             serializer = self.get_serializer(weight_entry)
             return Response({
                 "message": f"Truck {vehicle_no} marked as out with tare weight {tare_weight}",
@@ -783,7 +802,7 @@ class WeightBridgeEntryViewSet(viewsets.ModelViewSet):
                         'po_no': po.po_no,
                         'po_total_quantity': po.total_quantity,
                         'po_rate': avg_rate,
-                        'delivery_type': po.delivery_type or 'PARTIAL',
+                        'status': po.status,
                         'supplier_name': po.supplier.name,
                         'po_date': po.po_date,
                         'total_delivered_weight': group['total_delivered_weight'],
@@ -898,7 +917,7 @@ class WeightBridgeEntryViewSet(viewsets.ModelViewSet):
                         'po_date': po.po_date.isoformat() if po.po_date else None,
                         'delivery_date': po.delivery_date.isoformat() if po.delivery_date else None,
                         'status': po.status,
-                        'delivery_type': po.delivery_type,
+                        'status': po.status,
                         'total_quantity': float(po.total_quantity) if po.total_quantity else 0.0,
                         'total_amount': float(po.total_amount) if po.total_amount else 0.0,
                         'supplier_name': po.supplier.name if po.supplier else None,
@@ -943,6 +962,8 @@ class WeightBridgeEntryViewSet(viewsets.ModelViewSet):
                     'bill_no': entry.bill_no,
                     'truckout': entry.truckout,
                     'qa_status': entry.qa_status,
+                    'delivery_type': entry.delivery_type,
+                    'order': entry.order,
                     'entry_time': entry.entry_time.isoformat(),
                     'created_at': entry.created_at.isoformat(),
                     'updated_at': entry.updated_at.isoformat(),
@@ -1528,77 +1549,9 @@ class WeightBridgeDeductionViewSet(viewsets.ModelViewSet):
             "updated_count": updated_count
         })
     
-    @action(detail=False, methods=['post'])
-    def recalculate_delivery_types(self, request):
-        """Recalculate delivery types for all purchase orders based on current delivered weights."""
-        try:
-            # Get all purchase orders that have weight bridge entries
-            pos_with_entries = PurchaseOrder.objects.filter(
-                po_no__in=WeightBridgeEntry.objects.values_list('po_no', flat=True).distinct()
-            ).exclude(po_no__isnull=True)
-            
-            updated_count = 0
-            for po in pos_with_entries:
-                old_delivery_type = po.delivery_type
-                new_delivery_type = calculate_delivery_type(po.po_no)
-                
-                if old_delivery_type != new_delivery_type:
-                    po.delivery_type = new_delivery_type
-                    po.save(update_fields=['delivery_type'])
-                    updated_count += 1
-                    logger.info(f"Updated PO {po.po_no} delivery type from {old_delivery_type} to {new_delivery_type}")
-            
-            return Response({
-                "message": f"Successfully recalculated delivery types for {updated_count} purchase orders",
-                "updated_count": updated_count,
-                "total_processed": len(pos_with_entries)
-            })
-            
-        except Exception as e:
-            logger.error(f"Error recalculating delivery types: {str(e)}")
-            return Response(
-                {"error": f"Failed to recalculate delivery types: {str(e)}"},
-                status=status.HTTP_500_INTERNAL_SERVER_ERROR
-            )
 
-    @action(detail=False, methods=['get'])
-    def delivery_summary(self, request):
-        """Get summary of delivery types for purchase orders."""
-        try:
-            # Get delivery type statistics
-            delivery_stats = PurchaseOrder.objects.values('delivery_type').annotate(
-                count=Count('po_id')
-            ).order_by('delivery_type')
-            
-            # Get recent deliveries
-            recent_deliveries = WeightBridgeEntry.objects.filter(
-                truckout=True,
-                po_no__isnull=False
-            ).select_related('supplier').order_by('-updated_at')[:10]
-            
-            recent_data = []
-            for entry in recent_deliveries:
-                delivery_type = calculate_delivery_type(entry.po_no) if entry.po_no else None
-                recent_data.append({
-                    'po_no': entry.po_no,
-                    'vehicle_no': entry.vehicle_no,
-                    'supplier': entry.supplier.name,
-                    'bill_weight': float(entry.bill_weight),
-                    'delivery_type': delivery_type,
-                    'truckout_time': entry.updated_at.isoformat()
-                })
-            
-            return Response({
-                "delivery_statistics": list(delivery_stats),
-                "recent_deliveries": recent_data
-            })
-            
-        except Exception as e:
-            logger.error(f"Error getting delivery summary: {str(e)}")
-            return Response(
-                {"error": f"Failed to get delivery summary: {str(e)}"},
-                status=status.HTTP_500_INTERNAL_SERVER_ERROR
-            )
+
+
     
     @action(detail=True, methods=['patch'])
     def admin_update(self, request, pk=None):
@@ -1754,6 +1707,78 @@ class WeightBridgeDeductionViewSet(viewsets.ModelViewSet):
         
         serializer = AllDeductionsSerializer(queryset, many=True)
         return Response(serializer.data)
+
+    @action(detail=False, methods=['post'])
+    def recalculate_po_statuses(self, request):
+        """Recalculate statuses for all purchase orders based on current delivered weights."""
+        try:
+            # Get all purchase orders that have weight bridge entries
+            pos_with_entries = PurchaseOrder.objects.filter(
+                po_no__in=WeightBridgeEntry.objects.values_list('po_no', flat=True).distinct()
+            ).exclude(po_no__isnull=True)
+            
+            updated_count = 0
+            for po in pos_with_entries:
+                old_status = po.status
+                new_status = calculate_po_status(po.po_no)
+                
+                if old_status != new_status:
+                    po.status = new_status
+                    po.save(update_fields=['status'])
+                    updated_count += 1
+                    logger.info(f"Updated PO {po.po_no} status from {old_status} to {new_status}")
+            
+            return Response({
+                "message": f"Successfully recalculated statuses for {updated_count} purchase orders",
+                "updated_count": updated_count,
+                "total_processed": len(pos_with_entries)
+            })
+            
+        except Exception as e:
+            logger.error(f"Error recalculating statuses: {str(e)}")
+            return Response(
+                {"error": f"Failed to recalculate statuses: {str(e)}"},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+
+    @action(detail=False, methods=['get'])
+    def po_status_summary(self, request):
+        """Get summary of statuses for purchase orders."""
+        try:
+            # Get status statistics
+            status_stats = PurchaseOrder.objects.values('status').annotate(
+                count=Count('po_id')
+            ).order_by('status')
+            
+            # Get recent deliveries
+            recent_deliveries = WeightBridgeEntry.objects.filter(
+                truckout=True,
+                po_no__isnull=False
+            ).select_related('supplier').order_by('-updated_at')[:10]
+            
+            recent_data = []
+            for entry in recent_deliveries:
+                po_status = calculate_po_status(entry.po_no) if entry.po_no else None
+                recent_data.append({
+                    'po_no': entry.po_no,
+                    'vehicle_no': entry.vehicle_no,
+                    'supplier': entry.supplier.name,
+                    'bill_weight': float(entry.bill_weight),
+                    'status': po_status,
+                    'truckout_time': entry.updated_at.isoformat()
+                })
+            
+            return Response({
+                "status_statistics": list(status_stats),
+                "recent_deliveries": recent_data
+            })
+            
+        except Exception as e:
+            logger.error(f"Error getting PO status summary: {str(e)}")
+            return Response(
+                {"error": f"Failed to get PO status summary: {str(e)}"},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
 
 
 class ProteinDeductionViewSet(viewsets.ModelViewSet):

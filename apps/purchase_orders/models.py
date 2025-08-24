@@ -17,11 +17,8 @@ class PurchaseOrder(models.Model):
     class Status(models.TextChoices):
         OPEN = 'OPEN', 'Open'
         PARTIAL = 'PARTIAL', 'Partial'
-        CLOSED = 'CLOSED', 'Closed'
-    
-    class DeliveryType(models.TextChoices):
         FULL = 'FULL', 'Full'
-        PARTIAL = 'PARTIAL', 'Partial'
+        CLOSED = 'CLOSED', 'Closed'
 
     # Primary key
     po_id = models.UUIDField(
@@ -73,17 +70,7 @@ class PurchaseOrder(models.Model):
         max_length=10,
         choices=Status.choices,
         default=Status.OPEN,
-        help_text="Purchase order status"
-    )
-
-    # Overall delivery type for this PO, auto-updated based on cumulative delivered weight
-    delivery_type = models.CharField(
-        max_length=7,
-        choices=DeliveryType.choices,
-        null=True,
-        blank=True,
-        db_index=True,
-        help_text="Autocalculated: FULL if cumulative delivered >= total quantity, else PARTIAL"
+        help_text="Purchase order status (OPEN, PARTIAL, FULL, CLOSED)"
     )
     
     total_quantity = models.DecimalField(

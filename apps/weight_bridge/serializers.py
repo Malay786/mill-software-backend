@@ -324,6 +324,7 @@ class OperatorDeductionSerializer(serializers.ModelSerializer):
             'bill_extra',
             'protein_deductions',
             'moisture_deductions',
+            'bardana_deductions',
             'extra_deductions',
             'total_deduction_amount'
         ]

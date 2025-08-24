@@ -8,7 +8,7 @@ from rest_framework_simplejwt.views import TokenObtainPairView
 from .models import User, Broker
 from .serializers import (
     UserSerializer, UserCreateSerializer, UserUpdateSerializer,
-    PasswordChangeSerializer, UserListSerializer, UserProfileSerializer,
+    PasswordChangeSerializer, AdminPasswordChangeSerializer, UserListSerializer, UserProfileSerializer,
     CustomTokenObtainPairSerializer, BrokerSerializer, BrokerCreateSerializer,
     BrokerUpdateSerializer, BrokerListSerializer
 )
@@ -38,6 +38,9 @@ class UserViewSet(viewsets.ModelViewSet):
         elif self.action == 'list':
             return UserListSerializer
         elif self.action == 'change_password':
+            # Use AdminPasswordChangeSerializer for admin password changes
+            if hasattr(self, 'request') and self.request.user.is_admin:
+                return AdminPasswordChangeSerializer
             return PasswordChangeSerializer
         return UserSerializer
     
@@ -133,6 +136,34 @@ class UserViewSet(viewsets.ModelViewSet):
             )
         serializer.save()
     
+    def update(self, request, *args, **kwargs):
+        """
+        Update a user with custom response format.
+        """
+        # Only admins can update users
+        if not request.user.is_admin:
+            return Response(
+                {"detail": "Only administrators can update users."},
+                status=status.HTTP_403_FORBIDDEN
+            )
+        
+        partial = kwargs.pop('partial', False)
+        instance = self.get_object()
+        serializer = self.get_serializer(instance, data=request.data, partial=partial)
+        serializer.is_valid(raise_exception=True)
+        self.perform_update(serializer)
+
+        if getattr(instance, '_prefetched_objects_cache', None):
+            # If 'prefetch_related' has been applied to a queryset, we need to
+            # forcibly invalidate the prefetch cache on the instance.
+            instance._prefetched_objects_cache = {}
+
+        return Response({
+            "success": True,
+            "message": "User updated successfully",
+            "data": UserSerializer(instance).data
+        })
+
     def perform_update(self, serializer):
         """
         Save the user instance with update validation.
@@ -145,6 +176,34 @@ class UserViewSet(viewsets.ModelViewSet):
             )
         serializer.save()
     
+    def destroy(self, request, *args, **kwargs):
+        """
+        Delete a user with custom response format.
+        """
+        # Only admins can delete users
+        if not request.user.is_admin:
+            return Response(
+                {"detail": "Only administrators can delete users."},
+                status=status.HTTP_403_FORBIDDEN
+            )
+        
+        instance = self.get_object()
+        
+        # Users can't delete themselves
+        if instance.user_id == request.user.user_id:
+            return Response(
+                {"detail": "You cannot delete your own account."},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+        
+        # Hard delete - actually delete the user record
+        instance.delete()
+        
+        return Response({
+            "success": True,
+            "message": "User deleted successfully"
+        }, status=status.HTTP_200_OK)
+
     def perform_destroy(self, instance):
         """
         Handle user deletion with business logic.
@@ -162,9 +221,8 @@ class UserViewSet(viewsets.ModelViewSet):
                 message="You cannot delete your own account."
             )
         
-        # Soft delete - deactivate instead of actual deletion
-        instance.is_active = False
-        instance.save()
+        # Hard delete - actually delete the user record
+        instance.delete()
     
     @action(detail=True, methods=['post'], url_path='change-password')
     def change_password(self, request, user_id=None):
@@ -182,18 +240,13 @@ class UserViewSet(viewsets.ModelViewSet):
         
         serializer = self.get_serializer(data=request.data)
         if serializer.is_valid():
-            # For admins changing other users' passwords, skip old password validation
-            if request.user.is_admin and user.user_id != request.user.user_id:
-                user.set_password(serializer.validated_data['new_password'])
-                user.save()
-            else:
-                user.set_password(serializer.validated_data['new_password'])
-                user.save()
+            user.set_password(serializer.validated_data['new_password'])
+            user.save()
             
-            return Response(
-                {"detail": "Password changed successfully."},
-                status=status.HTTP_200_OK
-            )
+            return Response({
+                "success": True,
+                "message": "Password changed successfully."
+            }, status=status.HTTP_200_OK)
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
     
     @action(detail=True, methods=['post'], url_path='activate')
@@ -211,10 +264,10 @@ class UserViewSet(viewsets.ModelViewSet):
         user.is_active = True
         user.save()
         
-        return Response(
-            {"detail": "User activated successfully."},
-            status=status.HTTP_200_OK
-        )
+        return Response({
+            "success": True,
+            "message": "User activated successfully."
+        }, status=status.HTTP_200_OK)
     
     @action(detail=True, methods=['post'], url_path='deactivate')
     def deactivate_user(self, request, user_id=None):
@@ -238,10 +291,10 @@ class UserViewSet(viewsets.ModelViewSet):
         user.is_active = False
         user.save()
         
-        return Response(
-            {"detail": "User deactivated successfully."},
-            status=status.HTTP_200_OK
-        )
+        return Response({
+            "success": True,
+            "message": "User deactivated successfully."
+        }, status=status.HTTP_200_OK)
 
 
 class CustomTokenObtainPairView(TokenObtainPairView):

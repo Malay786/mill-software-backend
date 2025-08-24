@@ -110,8 +110,9 @@ class WeightBridgeEntry(models.Model):
         max_length=50,
         null=True,
         blank=True,
+        unique=True,
         db_index=True,
-        help_text="Purchase Order number associated with this entry (optional)"
+        help_text="Purchase Order number associated with this entry (unique)"
     )
 
     # Billing details

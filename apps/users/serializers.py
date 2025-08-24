@@ -2,6 +2,7 @@ from rest_framework import serializers
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
+from decimal import Decimal
 from .models import User, Broker
 
 
@@ -21,16 +22,16 @@ class UserSerializer(serializers.ModelSerializer):
 
 class UserProfileSerializer(serializers.ModelSerializer):
     """
-    Serializer for User profile - excludes role field for security.
+    Serializer for User profile - includes role for profile display.
     """
     
     class Meta:
         model = User
         fields = [
-            'user_id', 'name', 'email', 'phone', 
+            'user_id', 'name', 'email', 'phone', 'role',
             'is_active', 'created_at', 'updated_at'
         ]
-        read_only_fields = ['user_id', 'created_at', 'updated_at']
+        read_only_fields = ['user_id', 'role', 'created_at', 'updated_at']
 
 
 class UserCreateSerializer(serializers.ModelSerializer):
@@ -91,6 +92,16 @@ class UserCreateSerializer(serializers.ModelSerializer):
         user = User(**validated_data)
         user.set_password(password)
         user.save()
+        
+        # Create broker record if user role is BROKER
+        if user.role == User.UserRole.BROKER:
+            Broker.objects.create(
+                user=user,
+                name=user.name,
+                cd1_percentage=Decimal('0.00'),  # Default CD1 percentage
+                dalali_factor=Decimal('6.00')    # Default dalali factor
+            )
+        
         return user
 
 
@@ -149,6 +160,31 @@ class PasswordChangeSerializer(serializers.Serializer):
         return value
 
 
+class AdminPasswordChangeSerializer(serializers.Serializer):
+    """
+    Serializer for admin changing user passwords (no old password required).
+    """
+    new_password = serializers.CharField(required=True)
+    new_password_confirm = serializers.CharField(required=True)
+    
+    def validate(self, attrs):
+        """
+        Validate new password confirmation.
+        """
+        if attrs['new_password'] != attrs['new_password_confirm']:
+            raise serializers.ValidationError(
+                {"new_password_confirm": "New password fields didn't match."}
+            )
+        
+        # Validate new password strength
+        try:
+            validate_password(attrs['new_password'])
+        except ValidationError as e:
+            raise serializers.ValidationError({"new_password": e.messages})
+        
+        return attrs
+
+
 class UserListSerializer(serializers.ModelSerializer):
     """
     Minimal serializer for user listings with essential information only.
@@ -156,7 +192,7 @@ class UserListSerializer(serializers.ModelSerializer):
     
     class Meta:
         model = User
-        fields = ['user_id', 'name', 'email', 'role', 'is_active', 'created_at'] 
+        fields = ['user_id', 'name', 'email', 'phone', 'role', 'is_active', 'created_at'] 
 
 
 class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):

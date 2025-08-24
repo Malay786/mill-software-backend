@@ -147,12 +147,21 @@ class OCRValidationService:
             bill_extracted = bill_data.get('extracted_data', {})
             extracted_data['supplier_name'] = bill_extracted.get('supplier_name', '')
             extracted_data['receiver_name'] = bill_extracted.get('receiver_name', '')
+            extracted_data['bill_no'] = bill_extracted.get('bill_no', '')
+            extracted_data['po_no'] = bill_extracted.get('po_no', '')
             extracted_data['product_name'] = bill_extracted.get('product_name', '')
             extracted_data['vehicle_number'] = bill_extracted.get('vehicle_number', '')
             extracted_data['rate'] = self._parse_decimal(bill_extracted.get('rate', 0))
             extracted_data['quantity'] = self._parse_decimal(bill_extracted.get('quantity', 0))
             extracted_data['bag_count'] = bill_extracted.get('bag_count', 0)
             extracted_data['value_of_supply'] = self._parse_decimal(bill_extracted.get('value_of_supply', 0))
+            extracted_data['hsn_code'] = bill_extracted.get('hsn_code', '')
+            extracted_data['sender_gst'] = bill_extracted.get('sender_gst_number', '')
+            extracted_data['receiver_gst'] = bill_extracted.get('receiver_gst_number', '')
+            extracted_data['state'] = bill_extracted.get('state', '')
+            extracted_data['nine_hour_no'] = bill_extracted.get('nine_hour_no', '')
+            extracted_data['gate_pass_no'] = bill_extracted.get('gate_pass_no', '')
+            extracted_data['anugya_patra_no'] = bill_extracted.get('anugya_patra_no', '')
         
         if is_up_vehicle:
             # Extract data from 9-Hour form
@@ -162,6 +171,7 @@ class OCRValidationService:
                 extracted_data['nine_hour_weight'] = self._parse_decimal(nine_hour_extracted.get('weight', 0))
                 extracted_data['nine_hour_rate'] = self._parse_decimal(nine_hour_extracted.get('rate', 0))
                 extracted_data['nine_hour_total'] = self._parse_decimal(nine_hour_extracted.get('total_amount', 0))
+                extracted_data['nine_hour_no'] = nine_hour_extracted.get('nine_hour_no', '')
             
             # Extract data from Gate Pass
             gate_pass_data = documents.get(DocumentType.GATE_PASS, {})
@@ -170,13 +180,16 @@ class OCRValidationService:
                 extracted_data['gate_pass_weight'] = self._parse_decimal(gate_pass_extracted.get('weight', 0))
                 extracted_data['gate_pass_rate'] = self._parse_decimal(gate_pass_extracted.get('rate', 0))
                 extracted_data['gate_pass_total'] = self._parse_decimal(gate_pass_extracted.get('total_amount', 0))
+                extracted_data['gate_pass_no'] = gate_pass_extracted.get('gate_pass_no', '')
         else:
             # Extract data from Anuyog Patra
             anuyog_data = documents.get(DocumentType.ANUYOG_PATRA, {})
             if anuyog_data:
                 anuyog_extracted = anuyog_data.get('extracted_data', {})
-                extracted_data['anuyog_reference'] = anuyog_extracted.get('reference_number', '')
-                extracted_data['anuyog_date'] = anuyog_extracted.get('date_issued', '')
+                extracted_data['anugya_patra_no'] = anuyog_extracted.get('anugya_patra_no', '')
+                extracted_data['anugya_product_name'] = anuyog_extracted.get('product_name', '')
+                extracted_data['anugya_total_weight'] = anuyog_extracted.get('total_weight', '')
+                extracted_data['anugya_date'] = anuyog_extracted.get('date_issued', '')
         
         # Validate data consistency
         validation_errors = self._validate_data_consistency(extracted_data, is_up_vehicle)
@@ -229,15 +242,26 @@ class OCRValidationService:
                 errors.append('Gate Pass data is incomplete')
             
             # Check weight consistency between documents
-            bill_weight = data.get('quantity', 0)
-            nine_hour_weight = data.get('nine_hour_weight', 0)
-            gate_pass_weight = data.get('gate_pass_weight', 0)
+            bill_weight = data.get('quantity', 0)  # Bill uses 'quantity'
+            nine_hour_weight = data.get('nine_hour_weight', 0)  # 9R uses 'weight'
+            gate_pass_weight = data.get('gate_pass_weight', 0)  # Gate pass uses 'weight'
             
             if bill_weight and nine_hour_weight and abs(bill_weight - nine_hour_weight) > 0.1:
                 errors.append('Weight mismatch between Bill and 9-Hour form')
             
             if bill_weight and gate_pass_weight and abs(bill_weight - gate_pass_weight) > 0.1:
                 errors.append('Weight mismatch between Bill and Gate Pass')
+            
+            # Check total amount consistency between documents
+            bill_total = data.get('value_of_supply', 0)  # Bill uses 'value_of_supply'
+            nine_hour_total = data.get('nine_hour_total', 0)  # 9R uses 'total_amount'
+            gate_pass_total = data.get('gate_pass_total', 0)  # Gate pass uses 'total_amount'
+            
+            if bill_total and nine_hour_total and abs(bill_total - nine_hour_total) > 0.1:
+                errors.append('Total amount mismatch between Bill and 9-Hour form')
+            
+            if bill_total and gate_pass_total and abs(bill_total - gate_pass_total) > 0.1:
+                errors.append('Total amount mismatch between Bill and Gate Pass')
         
         return errors
     
@@ -255,6 +279,12 @@ class OCRValidationService:
                 # If supplier not found, we'll handle this in create_weight_bridge_entry
                 pass
         
+        # Handle quantity/weight mapping - bill uses 'quantity', others use 'weight'
+        quantity_or_weight = extracted_data.get('quantity') or extracted_data.get('weight', 0)
+        
+        # Handle total amount mapping - bill uses 'value_of_supply', others use 'total_amount'
+        total_amount = extracted_data.get('value_of_supply') or extracted_data.get('total_amount', 0)
+        
         weight_bridge_data = {
             'vehicle_no': extracted_data.get('vehicle_number', ''),
             'supplier_name': supplier_name,
@@ -262,7 +292,9 @@ class OCRValidationService:
             'product_name': extracted_data.get('product_name', ''),
             'rate': extracted_data.get('rate', 0),
             'bag_quantity': extracted_data.get('bag_count', 0),
-            'total_amt': extracted_data.get('value_of_supply', 0),
+            'total_amt': total_amount,
+            'bill_no': extracted_data.get('bill_no', ''),
+            'po_no': extracted_data.get('po_no', ''),
             'session_id': session_data.get('session_id'),
             'is_up_vehicle': extracted_data.get('is_up_vehicle', False),
             'documents_processed': list(session_data.get('documents_data', {}).keys())
@@ -333,7 +365,9 @@ class OCRValidationService:
                 entry_time=timezone.now(),
                 total_amt=weight_bridge_data.get('total_amt', 0),
                 bag_quantity=weight_bridge_data.get('bag_quantity', 0),
-                rate=weight_bridge_data.get('rate', 0)
+                rate=weight_bridge_data.get('rate', 0),
+                bill_no=weight_bridge_data.get('bill_no', ''),
+                po_no=weight_bridge_data.get('po_no', '')
             )
             weight_entry.save()
             

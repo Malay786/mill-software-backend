@@ -438,6 +438,73 @@ class PurchaseOrderViewSet(viewsets.ModelViewSet):
                 'success': False,
                 'message': f'Error generating invoice: {str(e)}'
             }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    @action(detail=False, methods=['get'], url_path='supplier-by-po/(?P<po_no>[^/.]+)')
+    def get_supplier_by_po(self, request, po_no=None):
+        """Get supplier details by purchase order number."""
+        try:
+            purchase_order = get_object_or_404(PurchaseOrder, po_no=po_no)
+            
+            supplier = purchase_order.supplier
+            return Response({
+                'success': True,
+                'data': {
+                    'supplier_id': supplier.supplier_id,
+                    'supplier_name': supplier.name,
+                    'license_no': supplier.license_no,
+                    'gst_no': supplier.gst_no,
+                    'po_no': po_no
+                }
+            })
+            
+        except PurchaseOrder.DoesNotExist:
+            return Response({
+                'success': False,
+                'message': f'Purchase order with number {po_no} not found'
+            }, status=status.HTTP_404_NOT_FOUND)
+        except Exception as e:
+            return Response({
+                'success': False,
+                'message': f'Error fetching supplier details: {str(e)}'
+            }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    @action(detail=False, methods=['patch'], url_path='complete/(?P<po_no>[^/.]+)')
+    def complete_po_by_number(self, request, po_no=None):
+        """Complete purchase order by PO number - admin only."""
+        # Check if user is admin
+        if request.user.role != 'ADMIN':
+            return Response(
+                {"error": "Only admins can complete purchase orders"}, 
+                status=status.HTTP_403_FORBIDDEN
+            )
+        
+        try:
+            purchase_order = get_object_or_404(PurchaseOrder, po_no=po_no)
+            
+            # Update status to COMPLETE
+            purchase_order.status = PurchaseOrder.Status.CLOSED
+            purchase_order.save()
+            
+            return Response({
+                'success': True,
+                'message': f'Purchase order {purchase_order.po_no} marked as complete',
+                'data': {
+                    'po_id': purchase_order.po_id,
+                    'po_no': purchase_order.po_no,
+                    'status': purchase_order.status
+                }
+            })
+            
+        except PurchaseOrder.DoesNotExist:
+            return Response({
+                'success': False,
+                'message': f'Purchase order with number {po_no} not found'
+            }, status=status.HTTP_404_NOT_FOUND)
+        except Exception as e:
+            return Response({
+                'success': False,
+                'message': f'Error completing purchase order: {str(e)}'
+            }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
     
     def handle_exception(self, exc):
         """Custom exception handling."""

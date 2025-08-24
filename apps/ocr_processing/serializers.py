@@ -1,4 +1,5 @@
 from rest_framework import serializers
+from decimal import Decimal
 from .models import OCRSession, OCRProcessingLog, DocumentType, ProcessingStatus
 from .redis_service import OCRRedisService, OCRDataStatus
 
@@ -93,7 +94,7 @@ class WeightBridgeEntryRequestSerializer(serializers.Serializer):
     """Serializer for weight bridge entry creation"""
     session_id = serializers.UUIDField()
     gross_weight = serializers.DecimalField(max_digits=10, decimal_places=2)
-    tare_weight = serializers.DecimalField(max_digits=10, decimal_places=2)
+    tare_weight = serializers.DecimalField(max_digits=10, decimal_places=2, required=False, default=Decimal('0.00'))
     supplier_id = serializers.CharField(required=False, allow_blank=True)
 
 

@@ -600,8 +600,8 @@ class WeightBridgeDeduction(models.Model):
             bill_weight = self.weight_entry.bill_weight or Decimal('0.00')
             net_weight = self.weight_entry.net_weight or Decimal('0.00')
             
-            # Calculate variation: ROUND(bill_weight * 100 - net_weight)
-            variation = round(bill_weight * Decimal('100.00') - net_weight)
+            # Calculate variation: CEIL(bill_weight * 100 - net_weight) - always round up to next integer
+            variation = math.ceil(bill_weight * Decimal('100.00') - net_weight)
             
             # Get PO rate for calculation
             po_rate = self.weight_entry.get_po_rate()

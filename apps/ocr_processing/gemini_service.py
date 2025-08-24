@@ -30,29 +30,57 @@ class GeminiOCRService:
         Analyze this bill/invoice document and extract the following information in JSON format:
         
         {
-            "supplier_name": "Name of the supplier/sender",
-            "receiver_name": "Name of the receiver",
-            "quantity": "Quantity of goods (numeric value only)",
-            "bag_count": "Number of bags (numeric value only)",
+            "supplier_name": "Name of the supplier/sender (MUST be in English only)",
+            "receiver_name": "Name of the receiver (MUST be in English only)",
+            "bill_no": "Bill number/invoice number",
+            "po_no": "Purchase order number (if mentioned)",
+            "quantity": "Quantity/weight of goods in quintals/kg (numeric value only) - this is the WEIGHT",
+            "bag_count": "Number of bags (numeric value only) - separate from quantity/weight",
             "hsn_code": "HSN code",
             "rate": "Rate per unit (numeric value only)",
             "value_of_supply": "Total value of supply (numeric value only)",
-            "product_name": "Product/commodity name",
+            "product_name": "Product/commodity name (MUST be in English only - translate Hindi to English)",
             "vehicle_number": "Vehicle registration number",
             "sender_gst_number": "Sender's GST number",
             "receiver_gst_number": "Receiver's GST number",
             "state": "State (UP or xUP)",
-            "scanned_weight": "Weight mentioned in document (numeric value only)",
+            "nine_hour_no": "9R number if mentioned",
+            "gate_pass_no": "Gate pass number if mentioned",
+            "anugya_patra_no": "Anugya Patra number if mentioned",
             "confidence_score": "Your confidence in the extraction (0-100)"
         }
         
-        Important:
+        CRITICAL INSTRUCTIONS:
+        - ALL text fields MUST be in English only
+        - If you see Hindi text, you MUST translate it to English
+        - Common translations: "gehu" → "wheat", "chawal" → "rice", "makka" → "corn", "jowar" → "sorghum"
+        - If product name has both Hindi and English (e.g., "wheat(gehu)"), use only the English part
+        - Supplier names in Hindi must be translated to English
         - Extract only the values, no additional text
         - For numeric fields, provide only numbers (no units)
         - If a field is not found, use empty string ""
         - If a numeric field is not found, use null
+        - Quantity field represents WEIGHT, not bag count
+        - Bag count is separate from quantity/weight
+        - Do not guess or put random values if data is not clearly visible
+        - Only extract document numbers if they are explicitly mentioned
         - Be very precise with GST numbers and vehicle numbers
         - State should be exactly "UP" or "xUP"
+        
+        VEHICLE NUMBER FORMAT:
+        - Vehicle numbers follow format: UP55AT3941 (2 letters + 2 numbers + 2 letters + 4 numbers)
+        - Examples: UP55AT3941, UP12CD5678, UP99XY1234
+        - Look for patterns starting with "UP" followed by numbers and letters
+        - Extract the complete vehicle number exactly as written
+        - Do not add spaces or modify the format
+        
+        DOCUMENT NUMBER FORMATS:
+        - 9R numbers typically follow format: 90510893(76)/9/01696 or 90510893(76)9/01696 (sometimes / is missing)
+        - Gate pass numbers typically follow format: 90510893(76)/GP/01696 or 90510893(76)GP/01696 (sometimes / is missing)
+        - Look for patterns like: numbers followed by (numbers) followed by /9/ or /GP/ or 9 or GP, then more numbers
+        - Extract the complete number including all parts (e.g., "90510893(76)/9/01696" not just "01696")
+        - If you see partial matches, extract what you can see clearly
+        - These numbers are often in small print or corners of the document
         """
         
         return self._process_image_with_prompt(image_file, prompt)
@@ -65,22 +93,38 @@ class GeminiOCRService:
         Analyze this 9-hour form document and extract the following information in JSON format:
         
         {
-            "supplier_name": "Name of the supplier/sender",
-            "receiver_name": "Name of the receiver",
+            "supplier_name": "Name of the supplier/sender (MUST be in English only)",
+            "receiver_name": "Name of the receiver (MUST be in English only)",
+            "product_name": "Product/commodity name (MUST be in English only - translate Hindi to English)",
             "rate": "Rate mentioned (numeric value only)",
             "total_amount": "Total amount (numeric value only)",
             "sender_mandi_license": "Sender's mandi license number",
             "receiver_mandi_license": "Receiver's mandi license number",
             "weight": "Weight mentioned (numeric value only)",
+            "nine_hour_no": "Serial number/Kram Sankhya if mentioned",
             "confidence_score": "Your confidence in the extraction (0-100)"
         }
         
-        Important:
+        CRITICAL INSTRUCTIONS:
+        - ALL text fields MUST be in English only
+        - If you see Hindi text, you MUST translate it to English
+        - Common translations: "gehu" → "wheat", "chawal" → "rice", "makka" → "corn", "jowar" → "sorghum"
+        - If product name has both Hindi and English (e.g., "wheat(gehu)"), use only the English part
+        - Supplier names in Hindi must be translated to English
         - Extract only the values, no additional text
         - For numeric fields, provide only numbers (no units)
         - If a field is not found, use empty string ""
         - If a numeric field is not found, use null
+        - Do not guess or put random values if data is not clearly visible
+        - Only extract document numbers if they are explicitly mentioned
         - Be very precise with license numbers
+        
+        DOCUMENT NUMBER FORMATS:
+        - 9R numbers typically follow format: 90510893(76)/9/01696 or 90510893(76)9/01696 (sometimes / is missing)
+        - Look for patterns like: numbers followed by (numbers) followed by /9/ or 9, then more numbers
+        - Extract the complete number including all parts (e.g., "90510893(76)/9/01696" not just "01696")
+        - If you see partial matches, extract what you can see clearly
+        - These numbers are often in small print or corners of the document
         """
         
         return self._process_image_with_prompt(image_file, prompt)
@@ -93,23 +137,45 @@ class GeminiOCRService:
         Analyze this gate pass document and extract the following information in JSON format:
         
         {
-            "supplier_name": "Name of the supplier/sender",
-            "receiver_name": "Name of the receiver",
+            "supplier_name": "Name of the supplier/sender (MUST be in English only)",
+            "receiver_name": "Name of the receiver (MUST be in English only)",
             "rate": "Rate mentioned (numeric value only)",
             "total_amount": "Total amount (numeric value only)",
-            "product_name": "Product/commodity name",
+            "product_name": "Product/commodity name (MUST be in English only - translate Hindi to English)",
             "vehicle_number": "Vehicle registration number",
             "weight": "Weight mentioned (numeric value only)",
             "bag_count": "Number of bags (numeric value only)",
+            "gate_pass_no": "Gate pass number if mentioned",
             "confidence_score": "Your confidence in the extraction (0-100)"
         }
         
-        Important:
+        CRITICAL INSTRUCTIONS:
+        - ALL text fields MUST be in English only
+        - If you see Hindi text, you MUST translate it to English
+        - Common translations: "gehu" → "wheat", "chawal" → "rice", "makka" → "corn", "jowar" → "sorghum"
+        - If product name has both Hindi and English (e.g., "wheat(gehu)"), use only the English part
+        - Supplier names in Hindi must be translated to English
         - Extract only the values, no additional text
         - For numeric fields, provide only numbers (no units)
         - If a field is not found, use empty string ""
         - If a numeric field is not found, use null
+        - Do not guess or put random values if data is not clearly visible
+        - Only extract document numbers if they are explicitly mentioned
         - Be very precise with vehicle numbers
+        
+        VEHICLE NUMBER FORMAT:
+        - Vehicle numbers follow format: UP55AT3941 (2 letters + 2 numbers + 2 letters + 4 numbers)
+        - Examples: UP55AT3941, UP12CD5678, UP99XY1234
+        - Look for patterns starting with "UP" followed by numbers and letters
+        - Extract the complete vehicle number exactly as written
+        - Do not add spaces or modify the format
+        
+        DOCUMENT NUMBER FORMATS:
+        - Gate pass numbers typically follow format: 90510893(76)/GP/01696 or 90510893(76)GP/01696 (sometimes / is missing)
+        - Look for patterns like: numbers followed by (numbers) followed by /GP/ or GP, then more numbers
+        - Extract the complete number including all parts (e.g., "90510893(76)/GP/01696" not just "01696")
+        - If you see partial matches, extract what you can see clearly
+        - These numbers are often in small print or corners of the document
         """
         
         return self._process_image_with_prompt(image_file, prompt)
@@ -122,19 +188,27 @@ class GeminiOCRService:
         Analyze this Anuyog Patra document and extract the following information in JSON format:
         
         {
-            "supplier_name": "Name of the supplier/sender",
-            "receiver_name": "Name of the receiver",
-            "reference_number": "Reference or document number",
+            "supplier_name": "Name of the supplier/sender (MUST be in English only)",
+            "receiver_name": "Name of the receiver (MUST be in English only)",
+            "anugya_patra_no": "Anugya Patra number/kramank",
+            "product_name": "Product/commodity name (MUST be in English only - translate Hindi to English)",
+            "total_weight": "Total weight mentioned (numeric value only)",
             "date_issued": "Date of issue (YYYY-MM-DD format)",
-            "additional_data": "Any other relevant information as key-value pairs",
             "confidence_score": "Your confidence in the extraction (0-100)"
         }
         
-        Important:
+        CRITICAL INSTRUCTIONS:
+        - ALL text fields MUST be in English only
+        - If you see Hindi text, you MUST translate it to English
+        - Common translations: "gehu" → "wheat", "chawal" → "rice", "makka" → "corn", "jowar" → "sorghum"
+        - If product name has both Hindi and English (e.g., "wheat(gehu)"), use only the English part
+        - Supplier names in Hindi must be translated to English
         - Extract only the values, no additional text
+        - For numeric fields, provide only numbers (no units)
         - For date, use YYYY-MM-DD format
         - If a field is not found, use empty string ""
-        - For additional_data, include any other relevant information found
+        - If a numeric field is not found, use null
+        - Do not guess or put random values if data is not clearly visible
         """
         
         return self._process_image_with_prompt(image_file, prompt)

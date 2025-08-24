@@ -6,6 +6,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.parsers import MultiPartParser, FormParser
 from django.shortcuts import get_object_or_404
 from django.db import transaction
+from decimal import Decimal
 import time
 import uuid
 
@@ -370,7 +371,7 @@ class OCRProcessingViewSet(viewsets.ModelViewSet):
         
         session_id = serializer.validated_data['session_id']
         gross_weight = serializer.validated_data['gross_weight']
-        tare_weight = serializer.validated_data['tare_weight']
+        tare_weight = serializer.validated_data.get('tare_weight', Decimal('0.00'))
         supplier_id = serializer.validated_data.get('supplier_id', None)
         
         try:

@@ -30,8 +30,8 @@ class GeminiOCRService:
         Analyze this bill/invoice document and extract the following information in JSON format:
         
         {
-            "supplier_name": "Name of the supplier/sender (MUST be in English only)",
-            "receiver_name": "Name of the receiver (MUST be in English only)",
+            "supplier_name": "Name of the supplier/sender (व्यापारी/vyapari in Hindi) (MUST be in English only)",
+            "receiver_name": "Name of the receiver (क्रेता/kreta in Hindi) (MUST be in English only)",
             "bill_no": "Bill number/invoice number",
             "po_no": "Purchase order number (if mentioned)",
             "quantity": "Quantity/weight of goods in quintals/kg (numeric value only) - this is the WEIGHT",
@@ -41,8 +41,8 @@ class GeminiOCRService:
             "value_of_supply": "Total value of supply (numeric value only)",
             "product_name": "Product/commodity name (MUST be in English only - translate Hindi to English)",
             "vehicle_number": "Vehicle registration number",
-            "sender_gst_number": "Sender's GST number",
-            "receiver_gst_number": "Receiver's GST number",
+            "sender_gst_number": "Supplier's GST number (व्यापारी का GST नंबर) - this is the SUPPLIER's GST, not receiver's",
+            "receiver_gst_number": "Receiver's GST number (क्रेता का GST नंबर)",
             "state": "State (UP or xUP)",
             "nine_hour_no": "9R number if mentioned",
             "gate_pass_no": "Gate pass number if mentioned",
@@ -56,6 +56,8 @@ class GeminiOCRService:
         - Common translations: "gehu" → "wheat", "chawal" → "rice", "makka" → "corn", "jowar" → "sorghum"
         - If product name has both Hindi and English (e.g., "wheat(gehu)"), use only the English part
         - Supplier names in Hindi must be translated to English
+        - IMPORTANT: "sender_gst_number" refers to the SUPPLIER's GST number (व्यापारी का GST नंबर), not the receiver's
+        - Look for GST numbers near supplier/sender information (व्यापारी/vyapari section)
         - Extract only the values, no additional text
         - For numeric fields, provide only numbers (no units)
         - If a field is not found, use empty string ""
@@ -93,13 +95,13 @@ class GeminiOCRService:
         Analyze this 9-hour form document and extract the following information in JSON format:
         
         {
-            "supplier_name": "Name of the supplier/sender (MUST be in English only)",
-            "receiver_name": "Name of the receiver (MUST be in English only)",
+            "supplier_name": "Name of the supplier/sender (व्यापारी/vyapari in Hindi) (MUST be in English only)",
+            "receiver_name": "Name of the receiver (क्रेता/kreta in Hindi) (MUST be in English only)",
             "product_name": "Product/commodity name (MUST be in English only - translate Hindi to English)",
             "rate": "Rate mentioned (numeric value only)",
             "total_amount": "Total amount (numeric value only)",
-            "sender_mandi_license": "Sender's mandi license number",
-            "receiver_mandi_license": "Receiver's mandi license number",
+            "sender_mandi_license": "Supplier's mandi license number (व्यापारी का मंडी लाइसेंस)",
+            "receiver_mandi_license": "Receiver's mandi license number (क्रेता का मंडी लाइसेंस)",
             "weight": "Weight mentioned (numeric value only)",
             "nine_hour_no": "Serial number/Kram Sankhya if mentioned",
             "confidence_score": "Your confidence in the extraction (0-100)"
@@ -111,6 +113,8 @@ class GeminiOCRService:
         - Common translations: "gehu" → "wheat", "chawal" → "rice", "makka" → "corn", "jowar" → "sorghum"
         - If product name has both Hindi and English (e.g., "wheat(gehu)"), use only the English part
         - Supplier names in Hindi must be translated to English
+        - IMPORTANT: "sender_mandi_license" refers to the SUPPLIER's mandi license (व्यापारी का मंडी लाइसेंस)
+        - Look for license numbers near supplier/sender information (व्यापारी/vyapari section)
         - Extract only the values, no additional text
         - For numeric fields, provide only numbers (no units)
         - If a field is not found, use empty string ""
@@ -137,8 +141,8 @@ class GeminiOCRService:
         Analyze this gate pass document and extract the following information in JSON format:
         
         {
-            "supplier_name": "Name of the supplier/sender (MUST be in English only)",
-            "receiver_name": "Name of the receiver (MUST be in English only)",
+            "supplier_name": "Name of the supplier/sender (व्यापारी/vyapari in Hindi) (MUST be in English only)",
+            "receiver_name": "Name of the receiver (क्रेता/kreta in Hindi) (MUST be in English only)",
             "rate": "Rate mentioned (numeric value only)",
             "total_amount": "Total amount (numeric value only)",
             "product_name": "Product/commodity name (MUST be in English only - translate Hindi to English)",
@@ -155,6 +159,7 @@ class GeminiOCRService:
         - Common translations: "gehu" → "wheat", "chawal" → "rice", "makka" → "corn", "jowar" → "sorghum"
         - If product name has both Hindi and English (e.g., "wheat(gehu)"), use only the English part
         - Supplier names in Hindi must be translated to English
+        - Look for supplier information in the व्यापारी/vyapari section and receiver in क्रेता/kreta section
         - Extract only the values, no additional text
         - For numeric fields, provide only numbers (no units)
         - If a field is not found, use empty string ""
@@ -188,8 +193,8 @@ class GeminiOCRService:
         Analyze this Anuyog Patra document and extract the following information in JSON format:
         
         {
-            "supplier_name": "Name of the supplier/sender (MUST be in English only)",
-            "receiver_name": "Name of the receiver (MUST be in English only)",
+            "supplier_name": "Name of the supplier/sender (व्यापारी/vyapari in Hindi) (MUST be in English only)",
+            "receiver_name": "Name of the receiver (क्रेता/kreta in Hindi) (MUST be in English only)",
             "anugya_patra_no": "Anugya Patra number/kramank",
             "product_name": "Product/commodity name (MUST be in English only - translate Hindi to English)",
             "total_weight": "Total weight mentioned (numeric value only)",
@@ -203,6 +208,7 @@ class GeminiOCRService:
         - Common translations: "gehu" → "wheat", "chawal" → "rice", "makka" → "corn", "jowar" → "sorghum"
         - If product name has both Hindi and English (e.g., "wheat(gehu)"), use only the English part
         - Supplier names in Hindi must be translated to English
+        - Look for supplier information in the व्यापारी/vyapari section and receiver in क्रेता/kreta section
         - Extract only the values, no additional text
         - For numeric fields, provide only numbers (no units)
         - For date, use YYYY-MM-DD format

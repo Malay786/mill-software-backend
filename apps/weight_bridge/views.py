@@ -416,6 +416,10 @@ class WeightBridgeEntryViewSet(viewsets.ModelViewSet):
         if supplier_id:
             qa_entries = qa_entries.filter(supplier_id=supplier_id)
         
+        po_no = request.query_params.get('po_no')
+        if po_no:
+            qa_entries = qa_entries.filter(po_no__icontains=po_no)
+        
         date_from = request.query_params.get('date_from')
         if date_from:
             try:
@@ -437,6 +441,17 @@ class WeightBridgeEntryViewSet(viewsets.ModelViewSet):
                     {"error": "Invalid date_to format. Use YYYY-MM-DD"},
                     status=status.HTTP_400_BAD_REQUEST
                 )
+        
+        # Apply search filter if provided
+        search = request.query_params.get('search')
+        if search:
+            qa_entries = qa_entries.filter(
+                Q(vehicle_no__icontains=search) |
+                Q(supplier__name__icontains=search) |
+                Q(po_no__icontains=search) |
+                Q(bill_no__icontains=search) |
+                Q(supplier__license_no__icontains=search)
+            )
         
         # Paginate results
         page = self.paginate_queryset(qa_entries)
@@ -502,6 +517,10 @@ class WeightBridgeEntryViewSet(viewsets.ModelViewSet):
         if supplier_id:
             truckout_entries = truckout_entries.filter(supplier_id=supplier_id)
         
+        po_no = request.query_params.get('po_no')
+        if po_no:
+            truckout_entries = truckout_entries.filter(po_no__icontains=po_no)
+        
         date_from = request.query_params.get('date_from')
         if date_from:
             try:
@@ -523,6 +542,17 @@ class WeightBridgeEntryViewSet(viewsets.ModelViewSet):
                     {"error": "Invalid date_to format. Use YYYY-MM-DD"},
                     status=status.HTTP_400_BAD_REQUEST
                 )
+        
+        # Apply search filter if provided
+        search = request.query_params.get('search')
+        if search:
+            truckout_entries = truckout_entries.filter(
+                Q(vehicle_no__icontains=search) |
+                Q(supplier__name__icontains=search) |
+                Q(po_no__icontains=search) |
+                Q(bill_no__icontains=search) |
+                Q(supplier__license_no__icontains=search)
+            )
         
         # Paginate results
         page = self.paginate_queryset(truckout_entries)
@@ -896,6 +926,17 @@ class WeightBridgeEntryViewSet(viewsets.ModelViewSet):
                     queryset = queryset.filter(qa_status=True)
                 elif qa_status.lower() == 'false':
                     queryset = queryset.filter(qa_status=False)
+            
+            # Apply search filter if provided
+            search = request.query_params.get('search')
+            if search:
+                queryset = queryset.filter(
+                    Q(vehicle_no__icontains=search) |
+                    Q(supplier__name__icontains=search) |
+                    Q(po_no__icontains=search) |
+                    Q(bill_no__icontains=search) |
+                    Q(supplier__license_no__icontains=search)
+                )
             
             # Get unique PO numbers from the queryset
             po_numbers = list(queryset.values_list('po_no', flat=True).distinct())

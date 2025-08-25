@@ -355,99 +355,151 @@ class OrderItemViewSet(viewsets.ModelViewSet):
     def grouped_by_po(self, request):
         """Get order items grouped by purchase order with complete PO details."""
         from django.db.models import Sum, Count
+        import logging
         
-        # Get all order items with related data
-        queryset = self.get_queryset().select_related(
-            'po', 'po__supplier', 'po__created_by', 'product'
-        )
+        logger = logging.getLogger(__name__)
         
-        # Role-based filtering: Brokers can only see their own orders
-        user = request.user
-        if user.role == User.UserRole.BROKER:
-            queryset = queryset.filter(po__created_by=user)
-        # Admin and other roles can see all orders
-        
-        # Apply filters if provided
-        supplier_id = request.query_params.get('supplier')
-        if supplier_id:
-            queryset = queryset.filter(po__supplier__supplier_id=supplier_id)
-        
-        status = request.query_params.get('status')
-        if status:
-            queryset = queryset.filter(po__status=status)
-        
-        date_from = request.query_params.get('date_from')
-        if date_from:
-            queryset = queryset.filter(po__po_date__gte=date_from)
-        
-        date_to = request.query_params.get('date_to')
-        if date_to:
-            queryset = queryset.filter(po__po_date__lte=date_to)
-        
-        # Group by PO and aggregate data
-        grouped_data = []
-        po_groups = {}
-        
-        for item in queryset:
-            po_no = item.po.po_no
-            if po_no not in po_groups:
-                po_groups[po_no] = {
-                    'po_id': item.po.po_id,
-                    'po_no': po_no,
-                    'po_date': item.po.po_date,
-                    'delivery_date': item.po.delivery_date,
-                    'status': item.po.status,
-                    'supplier': {
-                        'supplier_id': item.po.supplier.supplier_id,
-                        'name': item.po.supplier.name,
-                        'license_no': item.po.supplier.license_no,
-                        'gst_no': item.po.supplier.gst_no,
-                    },
-                    'total_quantity': 0,  # Will be calculated from items
-                    'total_amount': 0,    # Will be calculated from items
-                    'created_at': item.po.created_at,
-                    'updated_at': item.po.updated_at,
-                    'items': []
-                }
+        try:
+            # Get all order items with related data
+            queryset = self.get_queryset().select_related(
+                'po', 'po__supplier', 'po__created_by', 'product'
+            )
             
-            # Add item to the PO group
-            po_groups[po_no]['items'].append({
-                'order_item_id': item.order_item_id,
-                'product': {
-                    'product_id': item.product.product_id,
-                    'name': item.product.name,
-                    'hsn_code': item.product.hsn_code,
-                },
-                'quantity': item.quantity,
-                'rate': item.rate,
-                'total_value': item.total_value,
-                'created_at': item.created_at,
-                'updated_at': item.updated_at,
-            })
+            logger.info(f"🔍 grouped_by_po - Initial queryset count: {queryset.count()}")
+            logger.info(f"🔍 grouped_by_po - Query params: {request.query_params}")
         
-        # Calculate totals for each PO group
-        for po_group in po_groups.values():
-            total_quantity = sum(item['quantity'] for item in po_group['items'])
-            total_amount = sum(item['total_value'] for item in po_group['items'])
-            po_group['total_quantity'] = total_quantity
-            po_group['total_amount'] = total_amount
+            # Role-based filtering: Brokers can only see their own orders
+            user = request.user
+            if user.role == User.UserRole.BROKER:
+                queryset = queryset.filter(po__created_by=user)
+            # Admin and other roles can see all orders
+            
+            logger.info(f"🔍 grouped_by_po - After role filtering: {queryset.count()}")
+            
+            # Apply filters if provided
+            supplier = request.query_params.get('supplier')
+            if supplier:
+                logger.info(f"🔍 grouped_by_po - Applying supplier filter: {supplier}")
+                queryset = queryset.filter(po__supplier__name__icontains=supplier)
+                logger.info(f"🔍 grouped_by_po - After supplier filter: {queryset.count()}")
+            
+            status = request.query_params.get('status')
+            if status and status != 'all':
+                logger.info(f"🔍 grouped_by_po - Applying status filter: {status}")
+                queryset = queryset.filter(po__status=status)
+                logger.info(f"🔍 grouped_by_po - After status filter: {queryset.count()}")
+            
+            date_from = request.query_params.get('date_from')
+            if date_from:
+                logger.info(f"🔍 grouped_by_po - Applying date_from filter: {date_from}")
+                queryset = queryset.filter(po__po_date__gte=date_from)
+                logger.info(f"🔍 grouped_by_po - After date_from filter: {queryset.count()}")
+            
+            date_to = request.query_params.get('date_to')
+            if date_to:
+                logger.info(f"🔍 grouped_by_po - Applying date_to filter: {date_to}")
+                queryset = queryset.filter(po__po_date__lte=date_to)
+                logger.info(f"🔍 grouped_by_po - After date_to filter: {queryset.count()}")
+            
+            # Apply PO number filter if provided
+            po_no = request.query_params.get('po_no')
+            if po_no:
+                logger.info(f"🔍 grouped_by_po - Applying PO number filter: {po_no}")
+                queryset = queryset.filter(po__po_no__icontains=po_no)
+                logger.info(f"🔍 grouped_by_po - After PO number filter: {queryset.count()}")
+            
+            # Apply search filter if provided
+            search = request.query_params.get('search')
+            if search:
+                logger.info(f"🔍 grouped_by_po - Applying search filter: {search}")
+                from django.db.models import Q
+                queryset = queryset.filter(
+                    Q(po__po_no__icontains=search) |
+                    Q(po__supplier__name__icontains=search) |
+                    Q(po__supplier__license_no__icontains=search) |
+                    Q(product__name__icontains=search) |
+                    Q(product__hsn_code__icontains=search)
+                )
+                logger.info(f"🔍 grouped_by_po - After search filter: {queryset.count()}")
         
-        # Convert to list and sort by PO date
-        grouped_data = list(po_groups.values())
-        grouped_data.sort(key=lambda x: x['po_date'], reverse=True)
+            # Group by PO and aggregate data
+            grouped_data = []
+            po_groups = {}
+            
+            logger.info(f"🔍 grouped_by_po - Starting to process {queryset.count()} items")
+            
+            for item in queryset:
+                po_no = item.po.po_no
+                if po_no not in po_groups:
+                    po_groups[po_no] = {
+                        'po_id': item.po.po_id,
+                        'po_no': po_no,
+                        'po_date': item.po.po_date,
+                        'delivery_date': item.po.delivery_date,
+                        'status': item.po.status,
+                        'supplier': {
+                            'supplier_id': item.po.supplier.supplier_id,
+                            'name': item.po.supplier.name,
+                            'license_no': item.po.supplier.license_no,
+                            'gst_no': item.po.supplier.gst_no,
+                        },
+                        'total_quantity': 0,  # Will be calculated from items
+                        'total_amount': 0,    # Will be calculated from items
+                        'created_at': item.po.created_at,
+                        'updated_at': item.po.updated_at,
+                        'items': []
+                    }
+                
+                # Add item to the PO group
+                po_groups[po_no]['items'].append({
+                    'order_item_id': item.order_item_id,
+                    'product': {
+                        'product_id': item.product.product_id,
+                        'name': item.product.name,
+                        'hsn_code': item.product.hsn_code,
+                    },
+                    'quantity': item.quantity,
+                    'rate': item.rate,
+                    'total_value': item.total_value,
+                    'created_at': item.created_at,
+                    'updated_at': item.updated_at,
+                })
         
-        # Pagination
-        page = self.paginate_queryset(grouped_data)
-        if page is not None:
-            return self.get_paginated_response({
+            # Calculate totals for each PO group
+            for po_group in po_groups.values():
+                total_quantity = sum(item['quantity'] for item in po_group['items'])
+                total_amount = sum(item['total_value'] for item in po_group['items'])
+                po_group['total_quantity'] = total_quantity
+                po_group['total_amount'] = total_amount
+            
+            # Convert to list and sort by PO date
+            grouped_data = list(po_groups.values())
+            grouped_data.sort(key=lambda x: x['po_date'], reverse=True)
+            
+            logger.info(f"🔍 grouped_by_po - Final grouped data count: {len(grouped_data)}")
+            
+            # Pagination
+            page = self.paginate_queryset(grouped_data)
+            if page is not None:
+                return self.get_paginated_response({
+                    'success': True,
+                    'data': page
+                })
+            
+            return Response({
                 'success': True,
-                'data': page
+                'data': grouped_data
             })
-        
-        return Response({
-            'success': True,
-            'data': grouped_data
-        })
+            
+        except Exception as e:
+            logger.error(f"🔍 grouped_by_po - Error: {str(e)}")
+            logger.error(f"🔍 grouped_by_po - Error type: {type(e)}")
+            import traceback
+            logger.error(f"🔍 grouped_by_po - Traceback: {traceback.format_exc()}")
+            return Response(
+                {"error": f"Internal server error: {str(e)}"},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
     
     def _recalculate_po_totals(self, purchase_order):
         """Recalculate purchase order totals based on order items."""

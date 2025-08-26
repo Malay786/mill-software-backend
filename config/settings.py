@@ -31,6 +31,7 @@ INSTALLED_APPS = [
     'django_filters',
     
     # Local apps
+    'apps.core',
     'apps.users',
     'apps.suppliers',
     'apps.products',
@@ -195,4 +196,16 @@ CACHES = {
 
 # OCR Processing Configuration
 OCR_CACHE_TIMEOUT = 86400  # 24 hours
-OCR_VALIDATION_TIMEOUT = 3600  # 1 hour for validation process 
+OCR_VALIDATION_TIMEOUT = 3600  # 1 hour for validation process
+
+# File Storage Configuration
+# =========================
+
+# Storage Type (False for local, True for S3)
+USE_S3_STORAGE = config('USE_S3_STORAGE', default=False, cast=bool)
+
+# AWS S3 Configuration (only used when USE_S3_STORAGE=True)
+AWS_ACCESS_KEY_ID = config('AWS_ACCESS_KEY_ID', default='')
+AWS_SECRET_ACCESS_KEY = config('AWS_SECRET_ACCESS_KEY', default='')
+AWS_STORAGE_BUCKET_NAME = config('AWS_STORAGE_BUCKET_NAME', default='')
+AWS_S3_REGION_NAME = config('AWS_S3_REGION_NAME', default='us-east-1') 

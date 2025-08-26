@@ -21,6 +21,7 @@ from .serializers import (
 from .gemini_service import GeminiOCRService
 from .redis_service import OCRRedisService, OCRDataStatus
 from .validation_service import OCRValidationService
+from apps.core.storage import image_storage_service
 from django.contrib.auth import get_user_model
 
 User = get_user_model()
@@ -456,8 +457,32 @@ class OCRProcessingViewSet(viewsets.ModelViewSet):
             session.documents_uploaded.append(document_type)
             session.save()
             
-            # Process document with Gemini AI
-            processing_result = self._process_document_with_gemini(document_type, image, gemini_method)
+            # Save image to storage
+            doc_type_map = {
+                DocumentType.BILL: 'bill',
+                DocumentType.NINE_HOUR: '9r',
+                DocumentType.GATE_PASS: 'gatepass',
+                DocumentType.ANUYOG_PATRA: 'anugya'
+            }
+            doc_type = doc_type_map.get(document_type, 'unknown')
+            
+            # Create a copy of the image file for OCR processing
+            from io import BytesIO
+            image_copy = BytesIO()
+            for chunk in image.chunks():
+                image_copy.write(chunk)
+            image_copy.seek(0)  # Reset file pointer to beginning
+            
+            # Save image to storage
+            image_save_result = image_storage_service.save_image(session_id, doc_type, image)
+            if not image_save_result['success']:
+                return Response({
+                    'success': False,
+                    'error': f'Failed to save image: {image_save_result["error"]}'
+                }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+            
+            # Process document with Gemini AI using the copy
+            processing_result = self._process_document_with_gemini(document_type, image_copy, gemini_method)
             
             if processing_result['success']:
                 # For bill document, extract vehicle number and update session

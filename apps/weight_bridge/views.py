@@ -8,6 +8,9 @@ from django.utils import timezone
 from datetime import datetime, timedelta
 from decimal import Decimal
 import logging
+from django.http import FileResponse
+from django.conf import settings
+from pathlib import Path
 
 from .models import (
     WeightBridgeEntry,
@@ -20,6 +23,7 @@ from .models import (
 )
 from django.db.models import Sum
 from apps.purchase_orders.models import PurchaseOrder
+from apps.core.storage import image_storage_service
 from .serializers import (
     WeightBridgeEntrySerializer,
     DeductionConfigSerializer,
@@ -167,6 +171,119 @@ class WeightBridgeEntryViewSet(viewsets.ModelViewSet):
             pass
         
         return response
+    
+    @action(detail=True, methods=['post'])
+    def generate_pdf(self, request, pk=None):
+        """
+        Generate PDF from session images after weight bridge entry creation
+        """
+        try:
+            weight_entry = self.get_object()
+            entry_id = str(weight_entry.weight_entry_id)
+            
+            logger.info(f"PDF generation requested for entry: {entry_id}")
+            
+            # Get session ID from request or weight entry
+            session_id = request.data.get('session_id')
+            if not session_id:
+                logger.error(f"No session_id provided for entry: {entry_id}")
+                return Response({
+                    'success': False,
+                    'error': 'Session ID is required to generate PDF'
+                }, status=status.HTTP_400_BAD_REQUEST)
+            
+            logger.info(f"Session ID: {session_id} for entry: {entry_id}")
+            
+            # Determine if UP vehicle based on vehicle number
+            vehicle_no = weight_entry.vehicle_no
+            is_up_vehicle = vehicle_no.upper().startswith('UP') if vehicle_no else True
+            
+            logger.info(f"Vehicle: {vehicle_no}, Is UP: {is_up_vehicle}")
+            
+            # Generate PDF
+            pdf_result = image_storage_service.create_pdf_from_images(
+                str(weight_entry.weight_entry_id),
+                session_id,
+                is_up_vehicle
+            )
+            
+            logger.info(f"PDF generation result: {pdf_result}")
+            
+            if pdf_result['success']:
+                return Response({
+                    'success': True,
+                    'message': 'PDF generated successfully',
+                    'data': {
+                        'pdf_filename': pdf_result['pdf_filename'],
+                        'documents_used': pdf_result['documents_used'],
+                        'entry_id': str(weight_entry.weight_entry_id)
+                    }
+                }, status=status.HTTP_200_OK)
+            else:
+                return Response({
+                    'success': False,
+                    'error': pdf_result['error'],
+                    'missing_documents': pdf_result.get('missing_documents', [])
+                }, status=status.HTTP_400_BAD_REQUEST)
+                
+        except Exception as e:
+            logger.error(f"Error generating PDF: {str(e)}")
+            return Response({
+                'success': False,
+                'error': f'Failed to generate PDF: {str(e)}'
+            }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+    
+    @action(detail=True, methods=['get'])
+    def download_pdf(self, request, pk=None):
+        """
+        Download PDF for a weight bridge entry (local or S3)
+        """
+        try:
+            weight_entry = self.get_object()
+            entry_id = str(weight_entry.weight_entry_id)
+            
+            # Get PDF path
+            pdf_path = image_storage_service.get_pdf_path(entry_id)
+            
+            if not pdf_path:
+                return Response({
+                    'success': False,
+                    'error': 'PDF not found for this entry'
+                }, status=status.HTTP_404_NOT_FOUND)
+            
+            # Check if using S3
+            if image_storage_service.use_s3 and pdf_path.startswith(image_storage_service.entry_pdfs_prefix):
+                # Generate S3 presigned URL for download
+                try:
+                    url = image_storage_service.s3_client.generate_presigned_url(
+                        'get_object',
+                        Params={'Bucket': image_storage_service.bucket_name, 'Key': pdf_path},
+                        ExpiresIn=3600  # URL expires in 1 hour
+                    )
+                    return Response({
+                        'success': True,
+                        'download_url': url,
+                        'filename': f"{entry_id}.pdf"
+                    }, status=status.HTTP_200_OK)
+                except Exception as e:
+                    logger.error(f"Error generating S3 presigned URL: {str(e)}")
+                    return Response({
+                        'success': False,
+                        'error': 'Failed to generate download URL'
+                    }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+            else:
+                # Local file download
+                pdf_file = open(pdf_path, 'rb')
+                response = FileResponse(pdf_file, content_type='application/pdf')
+                response['Content-Disposition'] = f'attachment; filename="{entry_id}.pdf"'
+                return response
+            
+        except Exception as e:
+            logger.error(f"Error downloading PDF: {str(e)}")
+            return Response({
+                'success': False,
+                'error': f'Failed to download PDF: {str(e)}'
+            }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
     
     @action(detail=True, methods=['get'])
     def deduction(self, request, pk=None):

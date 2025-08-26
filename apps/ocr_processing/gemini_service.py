@@ -226,6 +226,9 @@ class GeminiOCRService:
         try:
             # Prepare image for Gemini API
             if hasattr(image_file, 'read'):
+                # Reset file pointer to beginning if it's a BytesIO object
+                if hasattr(image_file, 'seek'):
+                    image_file.seek(0)
                 image_data = image_file.read()
             else:
                 image_data = image_file

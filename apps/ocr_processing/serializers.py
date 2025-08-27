@@ -1,7 +1,7 @@
 from rest_framework import serializers
 from decimal import Decimal
 from .models import OCRSession, OCRProcessingLog, DocumentType, ProcessingStatus
-from .redis_service import OCRRedisService, OCRDataStatus
+from .database_service import OCRDatabaseService, OCRDataStatus
 
 
 class OCRSessionSerializer(serializers.ModelSerializer):

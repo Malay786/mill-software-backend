@@ -19,7 +19,7 @@ from .serializers import (
     QuickScanResponseSerializer, SessionSummarySerializer
 )
 from .gemini_service import GeminiOCRService
-from .redis_service import OCRRedisService, OCRDataStatus
+from .database_service import OCRDatabaseService, OCRDataStatus
 from .validation_service import OCRValidationService
 from apps.core.storage import image_storage_service
 from django.contrib.auth import get_user_model
@@ -29,7 +29,7 @@ User = get_user_model()
 
 class OCRProcessingViewSet(viewsets.ModelViewSet):
     """
-    ViewSet for OCR document processing operations using Redis cache
+    ViewSet for OCR document processing operations using database storage
     """
     queryset = OCRSession.objects.all()
     serializer_class = OCRSessionSerializer
@@ -38,7 +38,7 @@ class OCRProcessingViewSet(viewsets.ModelViewSet):
     
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
-        self.redis_service = OCRRedisService()
+        self.database_service = OCRDatabaseService()
         self.validation_service = OCRValidationService()
         self.gemini_service = GeminiOCRService()
     
@@ -55,8 +55,8 @@ class OCRProcessingViewSet(viewsets.ModelViewSet):
         Create a new OCR processing session (vehicle number will be extracted from bill)
         """
         try:
-            # Create session in Redis without vehicle number initially
-            session_id = self.redis_service.create_ocr_session(None, request.user)
+            # Create session in database without vehicle number initially
+            session_id = self.database_service.create_ocr_session(None, request.user)
             
             # Create session record in database for tracking
             session = OCRSession.objects.create(
@@ -217,7 +217,7 @@ class OCRProcessingViewSet(viewsets.ModelViewSet):
         session_id = session.session_id
         
         try:
-            session_data = self.redis_service.get_session_data(session_id)
+            session_data = self.database_service.get_session_data(session_id)
             
             if session_data:
                 return Response({
@@ -245,8 +245,8 @@ class OCRProcessingViewSet(viewsets.ModelViewSet):
         session_id = session.session_id
         
         try:
-            # Delete from Redis
-            success = self.redis_service.delete_session(session_id)
+            # Delete from database
+            success = self.database_service.delete_session(session_id)
             
             if success:
                 # Delete from database
@@ -291,12 +291,12 @@ class OCRProcessingViewSet(viewsets.ModelViewSet):
         print(f"DEBUG: compare_documents called with session_id: {session_id}")
         
         try:
-            # Check if session exists in Redis first
-            session_data = self.redis_service.get_session_data(session_id)
-            print(f"DEBUG: compare_documents - Session data from Redis: {session_data is not None}")
+            # Check if session exists in database first
+            session_data = self.database_service.get_session_data(session_id)
+            print(f"DEBUG: compare_documents - Session data from database: {session_data is not None}")
             
             if not session_data:
-                print(f"DEBUG: compare_documents - Session not found in Redis")
+                print(f"DEBUG: compare_documents - Session not found in database")
                 return Response({
                     'success': False,
                     'error': 'Session not found'
@@ -439,22 +439,20 @@ class OCRProcessingViewSet(viewsets.ModelViewSet):
         try:
             # If no session_id provided, create a new session
             if not session_id:
-                session_id = self.redis_service.create_ocr_session(None, request.user)
+                session_id = self.database_service.create_ocr_session(None, request.user)
                 
-                # Create session record in database
-                session = OCRSession.objects.create(
-                    session_id=session_id,
-                    vehicle_number=None,  # Will be updated after bill scan
-                    uploaded_by=request.user,
-                    status=ProcessingStatus.UPLOADED
-                )
+                # Session is already created in database by database_service
+                session = OCRSession.objects.get(session_id=session_id)
             else:
                 # Verify session exists
                 session = get_object_or_404(OCRSession, session_id=session_id)
             
             # Update session status
             session.status = ProcessingStatus.PROCESSING
-            session.documents_uploaded.append(document_type)
+            if document_type not in session.documents_uploaded:
+                documents_uploaded = list(session.documents_uploaded)
+                documents_uploaded.append(document_type)
+                session.documents_uploaded = documents_uploaded
             session.save()
             
             # Save image to storage
@@ -493,8 +491,8 @@ class OCRProcessingViewSet(viewsets.ModelViewSet):
                         session.vehicle_number = extracted_vehicle_number
                         session.save()
                         
-                        # Update Redis session with vehicle number
-                        self.redis_service.update_session_vehicle_number(session_id, extracted_vehicle_number)
+                        # Update database session with vehicle number
+                        self.database_service.update_session_vehicle_number(session_id, extracted_vehicle_number)
                         
                         # Determine if UP vehicle and set required documents
                         is_up_vehicle = self.validation_service._is_up_vehicle(extracted_vehicle_number)
@@ -504,8 +502,8 @@ class OCRProcessingViewSet(viewsets.ModelViewSet):
                         processing_result['data']['required_documents'] = required_documents
                         processing_result['data']['next_steps'] = self._get_next_steps(is_up_vehicle)
                 
-                # Store document data in Redis
-                success = self.redis_service.store_document_data(
+                # Store document data in database
+                success = self.database_service.store_document_data(
                     session_id=session_id,
                     document_type=document_type,
                     extracted_data=processing_result['data'],
@@ -515,7 +513,10 @@ class OCRProcessingViewSet(viewsets.ModelViewSet):
                 
                 if success:
                     # Update session
-                    session.documents_processed.append(document_type)
+                    if document_type not in session.documents_processed:
+                        documents_processed = list(session.documents_processed)
+                        documents_processed.append(document_type)
+                        session.documents_processed = documents_processed
                     session.status = ProcessingStatus.COMPLETED
                     session.save()
                     
@@ -619,8 +620,8 @@ class OCRProcessingViewSet(viewsets.ModelViewSet):
             
             print(f"🔍 Backend - Parsed validation data: {validation_data}")
             
-            # Get document data from Redis
-            doc_data = self.redis_service.get_document_data(session_id, document_type)
+            # Get document data from database
+            doc_data = self.database_service.get_document_data(session_id, document_type)
             
             if not doc_data:
                 return Response({
@@ -633,7 +634,7 @@ class OCRProcessingViewSet(viewsets.ModelViewSet):
             doc_data['is_validated'] = True
             
             # Store updated document data
-            success = self.redis_service.store_document_data(
+            success = self.database_service.store_document_data(
                 session_id=session_id,
                 document_type=document_type,
                 extracted_data=doc_data['extracted_data'],
@@ -693,8 +694,8 @@ class OCRProcessingViewSet(viewsets.ModelViewSet):
             
             print(f"🔍 Backend - Parsed extracted data: {extracted_data}")
             
-            # Store document data in Redis
-            success = self.redis_service.store_document_data(
+            # Store document data in database
+            success = self.database_service.store_document_data(
                 session_id=session_id,
                 document_type=document_type,
                 extracted_data=extracted_data,
@@ -705,7 +706,7 @@ class OCRProcessingViewSet(viewsets.ModelViewSet):
                 # For bill document, update session vehicle number if present
                 if document_type == DocumentType.BILL and extracted_data.get('vehicle_number'):
                     vehicle_number = extracted_data['vehicle_number']
-                    self.redis_service.update_session_vehicle_number(session_id, vehicle_number)
+                    self.database_service.update_session_vehicle_number(session_id, vehicle_number)
                     
                     # Also update database session
                     try:

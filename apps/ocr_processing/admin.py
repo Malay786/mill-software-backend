@@ -68,13 +68,13 @@ class OCRSessionAdmin(admin.ModelAdmin):
     mark_as_completed.short_description = "Mark selected sessions as completed"
     
     def cleanup_old_sessions(self, request, queryset):
-        """Clean up old sessions (placeholder for Redis cleanup)"""
-        # This would need to be implemented with Redis cleanup logic
+        """Clean up old sessions from database"""
+        deleted_count = queryset.delete()[0]
         self.message_user(
             request, 
-            'Cleanup action would remove old session data from Redis cache.'
+            f'Successfully deleted {deleted_count} session(s) from database.'
         )
-    cleanup_old_sessions.short_description = "Clean up old sessions from cache"
+    cleanup_old_sessions.short_description = "Clean up old sessions from database"
 
 
 @admin.register(OCRProcessingLog)

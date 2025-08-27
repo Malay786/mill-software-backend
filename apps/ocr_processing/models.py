@@ -23,8 +23,7 @@ class ProcessingStatus(models.TextChoices):
 
 class OCRSession(models.Model):
     """
-    Lightweight model to track OCR sessions in database for audit purposes.
-    Actual OCR data is stored in Redis cache.
+    Model to track OCR sessions with all session data stored in database.
     """
     session_id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     vehicle_number = models.CharField(max_length=20, db_index=True, null=True, blank=True)  # Allow NULL initially
@@ -33,9 +32,19 @@ class OCRSession(models.Model):
     # Session status
     status = models.CharField(max_length=30, choices=ProcessingStatus.choices, default=ProcessingStatus.UPLOADED)
     
+    # Vehicle type determination
+    is_up_vehicle = models.BooleanField(null=True, blank=True)
+    required_documents = models.JSONField(default=list, blank=True)
+    
     # Document tracking
     documents_uploaded = models.JSONField(default=list, blank=True)
     documents_processed = models.JSONField(default=list, blank=True)
+    
+    # Session data storage (replaces Redis)
+    session_data = models.JSONField(default=dict, blank=True)
+    documents_data = models.JSONField(default=dict, blank=True)
+    validation_results = models.JSONField(null=True, blank=True)
+    weight_bridge_data = models.JSONField(null=True, blank=True)
     
     # Validation
     is_validated = models.BooleanField(default=False)
@@ -43,6 +52,7 @@ class OCRSession(models.Model):
     validated_at = models.DateTimeField(null=True, blank=True)
     
     # Weight bridge integration
+    weight_bridge_ready = models.BooleanField(default=False)
     weight_bridge_entry_created = models.BooleanField(default=False)
     weight_bridge_entry_id = models.UUIDField(null=True, blank=True)
     

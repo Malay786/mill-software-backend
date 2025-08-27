@@ -6,7 +6,7 @@ from django.contrib.auth import get_user_model
 from django.utils import timezone
 from apps.suppliers.models import Supplier
 from apps.weight_bridge.models import WeightBridgeEntry
-from .redis_service import OCRRedisService, DocumentType, OCRDataStatus
+from .database_service import OCRDatabaseService, DocumentType, OCRDataStatus
 
 User = get_user_model()
 
@@ -14,7 +14,7 @@ class OCRValidationService:
     """Service for validating OCR data and preparing weight bridge entries"""
     
     def __init__(self):
-        self.redis_service = OCRRedisService()
+        self.database_service = OCRDatabaseService()
     
     def validate_session(self, session_id: str, validated_by: User) -> Dict[str, Any]:
         """Validate a complete OCR session and prepare for weight bridge"""
@@ -22,7 +22,7 @@ class OCRValidationService:
             print(f"DEBUG: Starting validation for session {session_id}")
             
             # Get session data
-            session_data = self.redis_service.get_session_data(session_id)
+            session_data = self.database_service.get_session_data(session_id)
             if not session_data:
                 print(f"DEBUG: Session data not found for {session_id}")
                 return {
@@ -65,11 +65,11 @@ class OCRValidationService:
                 'warnings': extracted_data.get('warnings', [])
             }
             
-            self.redis_service.store_validation_results(session_id, validation_results)
+            self.database_service.store_validation_results(session_id, validation_results)
             
             # Mark as ready for weight bridge
             print(f"DEBUG: Marking session {session_id} as ready for weight bridge")
-            success = self.redis_service.mark_ready_for_weight_bridge(session_id, weight_bridge_data)
+            success = self.database_service.mark_ready_for_weight_bridge(session_id, weight_bridge_data)
             print(f"DEBUG: mark_ready_for_weight_bridge result: {success}")
             
             return {
@@ -309,7 +309,7 @@ class OCRValidationService:
         """Create weight bridge entry from validated OCR data"""
         try:
             # Get session data
-            session_data = self.redis_service.get_session_data(session_id)
+            session_data = self.database_service.get_session_data(session_id)
             if not session_data:
                 return {
                     'success': False,
@@ -372,7 +372,7 @@ class OCRValidationService:
             weight_entry.save()
             
             # Clean up session data after successful weight bridge entry
-            self.redis_service.delete_session(session_id)
+            self.database_service.delete_session(session_id)
             
             return {
                 'success': True,
@@ -389,7 +389,7 @@ class OCRValidationService:
     
     def get_validation_summary(self, session_id: str) -> Dict[str, Any]:
         """Get validation summary for a session"""
-        session_data = self.redis_service.get_session_data(session_id)
+        session_data = self.database_service.get_session_data(session_id)
         if not session_data:
             return {
                 'success': False,

@@ -275,36 +275,7 @@ class OCRDatabaseService:
             print(f"Error storing validation results: {e}")
             return False
     
-    def mark_ready_for_weight_bridge(self, session_id: str, weight_bridge_data: Dict[str, Any]) -> bool:
-        """Mark session as ready for weight bridge entry"""
-        try:
-            print(f"DEBUG: mark_ready_for_weight_bridge called for session {session_id}")
-            
-            with transaction.atomic():
-                session = OCRSession.objects.select_for_update().get(session_id=session_id)
-                print(f"DEBUG: Current session status: {session.status}")
-                
-                session.status = ProcessingStatus.READY_FOR_WEIGHT_BRIDGE
-                # Convert Decimal objects to float before storing
-                session.weight_bridge_data = self._convert_decimals_to_float(weight_bridge_data)
-                session.weight_bridge_ready = True
-                
-                # Update session_data as well
-                if session.session_data is None:
-                    session.session_data = {}
-                session.session_data['status'] = OCRDataStatus.READY_FOR_WEIGHT_BRIDGE
-                session.session_data['weight_bridge_data'] = session.weight_bridge_data
-                session.session_data['ready_at'] = datetime.now().isoformat()
-                session.session_data['weight_bridge_ready'] = True
-                
-                print(f"DEBUG: Updated session status to: {session.status}")
-                
-                session.save()
-                print(f"DEBUG: Session saved successfully")
-                return True
-        except Exception as e:
-            print(f"Error marking ready for weight bridge: {e}")
-            return False
+    # Weight bridge methods removed - now handled by frontend and weight bridge API directly
     
     def get_sessions_by_vehicle(self, vehicle_number: str) -> List[Dict[str, Any]]:
         """Get all sessions for a specific vehicle number"""

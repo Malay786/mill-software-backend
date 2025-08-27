@@ -4,8 +4,7 @@ from typing import Dict, List, Optional, Any, Tuple
 from decimal import Decimal
 from django.contrib.auth import get_user_model
 from django.utils import timezone
-from apps.suppliers.models import Supplier
-from apps.weight_bridge.models import WeightBridgeEntry
+# Removed weight bridge imports as they are no longer needed
 from .database_service import OCRDatabaseService, DocumentType, OCRDataStatus
 
 User = get_user_model()
@@ -302,106 +301,4 @@ class OCRValidationService:
         
         return weight_bridge_data
     
-    def create_weight_bridge_entry(self, session_id: str, 
-                                 gross_weight: Decimal, 
-                                 tare_weight: Decimal,
-                                 supplier_id: str = None) -> Dict[str, Any]:
-        """Create weight bridge entry from validated OCR data"""
-        try:
-            # Get session data
-            session_data = self.database_service.get_session_data(session_id)
-            if not session_data:
-                return {
-                    'success': False,
-                    'error': 'Session not found'
-                }
-            
-            # Check if session is ready for weight bridge
-            if session_data.get('status') != OCRDataStatus.READY_FOR_WEIGHT_BRIDGE:
-                return {
-                    'success': False,
-                    'error': 'Session not ready for weight bridge entry'
-                }
-            
-            # Get weight bridge data from session
-            weight_bridge_data = session_data.get('weight_bridge_data', {})
-            
-            # Get supplier - try from weight_bridge_data first, then from parameter
-            supplier = None
-            if not supplier_id and weight_bridge_data.get('supplier_id'):
-                supplier_id = weight_bridge_data.get('supplier_id')
-            
-            if supplier_id:
-                try:
-                    supplier = Supplier.objects.get(supplier_id=supplier_id)
-                except Supplier.DoesNotExist:
-                    return {
-                        'success': False,
-                        'error': f'Supplier with ID {supplier_id} not found'
-                    }
-            else:
-                # Try to find supplier by name from OCR data
-                supplier_name = weight_bridge_data.get('supplier_name', '')
-                if supplier_name:
-                    try:
-                        supplier = Supplier.objects.get(name__iexact=supplier_name)
-                    except Supplier.DoesNotExist:
-                        return {
-                            'success': False,
-                            'error': f'Supplier "{supplier_name}" not found in database. Please add this supplier first.'
-                        }
-                else:
-                    return {
-                        'success': False,
-                        'error': 'No supplier information found in OCR data'
-                    }
-            
-            # Create weight bridge entry
-            weight_entry = WeightBridgeEntry(
-                vehicle_no=weight_bridge_data.get('vehicle_no', ''),
-                gross_weight=gross_weight,
-                tare_weight=tare_weight,
-                supplier=supplier,
-                entry_time=timezone.now(),
-                total_amt=weight_bridge_data.get('total_amt', 0),
-                bag_quantity=weight_bridge_data.get('bag_quantity', 0),
-                rate=weight_bridge_data.get('rate', 0),
-                bill_no=weight_bridge_data.get('bill_no', ''),
-                po_no=weight_bridge_data.get('po_no', '')
-            )
-            weight_entry.save()
-            
-            # Clean up session data after successful weight bridge entry
-            self.database_service.delete_session(session_id)
-            
-            return {
-                'success': True,
-                'weight_bridge_entry_id': str(weight_entry.weight_entry_id),
-                'net_weight': weight_entry.net_weight,
-                'message': 'Weight bridge entry created successfully'
-            }
-            
-        except Exception as e:
-            return {
-                'success': False,
-                'error': f'Failed to create weight bridge entry: {str(e)}'
-            }
-    
-    def get_validation_summary(self, session_id: str) -> Dict[str, Any]:
-        """Get validation summary for a session"""
-        session_data = self.database_service.get_session_data(session_id)
-        if not session_data:
-            return {
-                'success': False,
-                'error': 'Session not found'
-            }
-        
-        return {
-            'success': True,
-            'session_id': session_id,
-            'status': session_data.get('status'),
-            'vehicle_number': session_data.get('vehicle_number'),
-            'documents_count': len(session_data.get('documents_data', {})),
-            'validation_results': session_data.get('validation_results'),
-            'weight_bridge_ready': session_data.get('weight_bridge_ready', False)
-        } 
+    # Weight bridge methods removed - now handled by frontend and weight bridge API directly 

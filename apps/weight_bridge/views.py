@@ -1409,7 +1409,7 @@ class WeightBridgeDeductionViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_404_NOT_FOUND
             )
     
-    @action(detail=True, methods=['post'])
+    @action(detail=True, methods=['post', 'patch'])
     def operator_set(self, request, pk=None):
         """Set deduction details by weight bridge operators (excludes financial calculations)."""
         try:

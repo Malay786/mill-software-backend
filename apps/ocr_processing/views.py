@@ -238,13 +238,21 @@ class OCRProcessingViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=['delete'], url_path='discard-session')
     def discard_session(self, request, pk=None):
         """
-        Discard document session
+        Discard document session and clean up all associated images from S3/local storage
         """
         session = self.get_object()
         session_id = session.session_id
         
         try:
-            # Delete from database
+            # First, delete all session images from S3/local storage
+            try:
+                image_storage_service._delete_session_images(session_id)
+                print(f"Successfully deleted images for session {session_id}")
+            except Exception as img_error:
+                print(f"Warning: Failed to delete images for session {session_id}: {img_error}")
+                # Continue with session deletion even if image deletion fails
+            
+            # Delete from database service (Redis replacement)
             success = self.database_service.delete_session(session_id)
             
             if success:
@@ -253,7 +261,7 @@ class OCRProcessingViewSet(viewsets.ModelViewSet):
                 
                 return Response({
                     'success': True,
-                    'message': 'Session discarded successfully'
+                    'message': 'Session and associated images discarded successfully'
                 }, status=status.HTTP_200_OK)
             else:
                 return Response({
@@ -267,6 +275,61 @@ class OCRProcessingViewSet(viewsets.ModelViewSet):
                 'error': f'Session discard failed: {str(e)}'
             }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
     
+    @action(detail=False, methods=['post'], url_path='cleanup-session')
+    def cleanup_session(self, request):
+        """
+        Clean up session data and images when modal is closed
+        This is a lightweight cleanup that can be called when user closes the modal
+        """
+        session_id = request.data.get('session_id')
+        
+        if not session_id:
+            return Response({
+                'success': False,
+                'error': 'Session ID is required'
+            }, status=status.HTTP_400_BAD_REQUEST)
+        
+        try:
+            # Check if session exists
+            session = OCRSession.objects.filter(session_id=session_id).first()
+            
+            if session:
+                # Only cleanup if session hasn't been finalized (not yet sent to weight bridge)
+                if session.status not in [ProcessingStatus.READY_FOR_WEIGHT_BRIDGE, ProcessingStatus.WEIGHT_BRIDGE_CREATED]:
+                    # Delete all session images from S3/local storage
+                    try:
+                        image_storage_service._delete_session_images(session_id)
+                        print(f"Successfully deleted images for session {session_id}")
+                    except Exception as img_error:
+                        print(f"Warning: Failed to delete images for session {session_id}: {img_error}")
+                    
+                    # Delete from database service
+                    self.database_service.delete_session(session_id)
+                    
+                    # Delete from database
+                    session.delete()
+                    
+                    return Response({
+                        'success': True,
+                        'message': 'Session cleaned up successfully'
+                    }, status=status.HTTP_200_OK)
+                else:
+                    return Response({
+                        'success': False,
+                        'message': 'Session is already finalized and cannot be cleaned up'
+                    }, status=status.HTTP_200_OK)
+            else:
+                # Session doesn't exist, consider it already cleaned
+                return Response({
+                    'success': True,
+                    'message': 'Session already cleaned or does not exist'
+                }, status=status.HTTP_200_OK)
+                
+        except Exception as e:
+            return Response({
+                'success': False,
+                'error': f'Session cleanup failed: {str(e)}'
+            }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
     
     # ==================== HELPER METHODS ====================
     

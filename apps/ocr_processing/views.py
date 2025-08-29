@@ -381,8 +381,17 @@ class OCRProcessingViewSet(viewsets.ModelViewSet):
                 image_copy.write(chunk)
             image_copy.seek(0)  # Reset file pointer to beginning
             
-            # Save image to storage
-            image_save_result = image_storage_service.save_image(session_id, doc_type, image)
+            # Save image to storage - check if this is a reupload
+            existing_doc_data = self.database_service.get_document_data(session_id, document_type)
+            if existing_doc_data:
+                # This is a reupload - replace the existing image
+                image_save_result = image_storage_service.replace_image(session_id, doc_type, image)
+                print(f"Replacing existing {document_type} image for session {session_id}")
+            else:
+                # This is a new upload - save normally
+                image_save_result = image_storage_service.save_image(session_id, doc_type, image)
+                print(f"Saving new {document_type} image for session {session_id}")
+            
             if not image_save_result['success']:
                 return Response({
                     'success': False,
@@ -417,7 +426,7 @@ class OCRProcessingViewSet(viewsets.ModelViewSet):
                     session_id=session_id,
                     document_type=document_type,
                     extracted_data=processing_result['data'],
-                    image_path=str(image),
+                    image_path=image_save_result['file_path'],  # Use the actual saved file path
                     confidence_score=processing_result['confidence_score']
                 )
                 

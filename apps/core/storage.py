@@ -150,6 +150,49 @@ class ImageStorageService:
                 'error': f'Failed to save image: {str(e)}'
             }
     
+    def replace_image(self, session_id: str, doc_type: str, new_image_file) -> Dict[str, any]:
+        """
+        Replace an existing image in storage (local or S3)
+        This deletes the old image and saves the new one
+        
+        Args:
+            session_id: OCR session ID
+            doc_type: Document type (bill, 9r, gatepass, anugya)
+            new_image_file: New uploaded file object
+            
+        Returns:
+            Dict with success status and file path
+        """
+        try:
+            # First, try to delete existing image of this type
+            existing_images = self.get_session_images(session_id)
+            if doc_type in existing_images:
+                try:
+                    if self.use_s3:
+                        # Delete from S3
+                        self.s3_client.delete_object(
+                            Bucket=self.bucket_name, 
+                            Key=existing_images[doc_type]
+                        )
+                        logger.info(f"Deleted old {doc_type} image from S3: {existing_images[doc_type]}")
+                    else:
+                        # Delete local file
+                        Path(existing_images[doc_type]).unlink(missing_ok=True)
+                        logger.info(f"Deleted old {doc_type} image locally: {existing_images[doc_type]}")
+                except Exception as delete_error:
+                    logger.warning(f"Failed to delete old {doc_type} image: {delete_error}")
+                    # Continue with saving new image even if delete failed
+            
+            # Now save the new image (this will overwrite if filename is same)
+            return self.save_image(session_id, doc_type, new_image_file)
+            
+        except Exception as e:
+            logger.error(f"Error replacing image: {str(e)}")
+            return {
+                'success': False,
+                'error': f'Failed to replace image: {str(e)}'
+            }
+    
     def _get_content_type(self, file_extension: str) -> str:
         """
         Get MIME content type for file extension

@@ -57,13 +57,8 @@ class OCRProcessingViewSet(viewsets.ModelViewSet):
             # Create session in database without vehicle number initially
             session_id = self.database_service.create_ocr_session(None, request.user)
             
-            # Create session record in database for tracking
-            session = OCRSession.objects.create(
-                session_id=session_id,
-                vehicle_number=None,  # Will be updated after bill scan
-                uploaded_by=request.user,
-                status=ProcessingStatus.UPLOADED
-            )
+            # Get the session that was created by database_service
+            session = OCRSession.objects.get(session_id=session_id)
             
             # Log the activity
             OCRProcessingLog.objects.create(
@@ -295,7 +290,7 @@ class OCRProcessingViewSet(viewsets.ModelViewSet):
             
             if session:
                 # Only cleanup if session hasn't been finalized (not yet sent to weight bridge)
-                if session.status not in [ProcessingStatus.READY_FOR_WEIGHT_BRIDGE, ProcessingStatus.WEIGHT_BRIDGE_CREATED]:
+                if session.status not in [ProcessingStatus.READY_FOR_WEIGHT_BRIDGE]:
                     # Delete all session images from S3/local storage
                     try:
                         image_storage_service._delete_session_images(session_id)
@@ -356,7 +351,7 @@ class OCRProcessingViewSet(viewsets.ModelViewSet):
             if not session_id:
                 session_id = self.database_service.create_ocr_session(None, request.user)
                 
-                # Session is already created in database by database_service
+                # Get the session that was created by database_service
                 session = OCRSession.objects.get(session_id=session_id)
             else:
                 # Verify session exists

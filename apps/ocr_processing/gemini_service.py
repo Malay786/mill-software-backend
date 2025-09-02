@@ -69,9 +69,16 @@ class GeminiOCRService:
         - Be very precise with GST numbers and vehicle numbers
         - State should be exactly "UP" or "xUP"
         
+        WEIGHT AND RATE IDENTIFICATION GUIDELINES:
+        - Rate will always be mostly 4-digit like 2650 (can be 3-4 digits)
+        - Weight will most probably be 3-digit (like 450, 675) but can also be 4-digit (like 1250)
+        - To verify: amount = rate × weight (use this formula to cross-check values)
+        - Look for numbers that appear to represent weight/quantity in quintals
+        - Focus on numbers that make sense as weight measurements and rates for agricultural commodities
+        
         VEHICLE NUMBER FORMAT:
-        - Vehicle numbers follow format: UP55AT3941 (2 letters + 2 numbers + 2 letters + 4 numbers)
-        - Examples: UP55AT3941, UP12CD5678, UP99XY1234
+        - Vehicle numbers follow format: UP55A1396 (2 letters + 2 numbers + 1 letter + 4 numbers)
+        - Examples: UP55A1396, UP12B5678, UP99X1234
         - Look for patterns starting with "UP" followed by numbers and letters
         - Extract the complete vehicle number exactly as written
         - Do not add spaces or modify the format
@@ -123,6 +130,13 @@ class GeminiOCRService:
         - Only extract document numbers if they are explicitly mentioned
         - Be very precise with license numbers
         
+        WEIGHT AND RATE IDENTIFICATION GUIDELINES:
+        - Rate will always be mostly 4-digit like 2650 (can be 3-4 digits)
+        - Weight will most probably be 3-digit (like 450, 675) but can also be 4-digit (like 1250)
+        - To verify: total_amount = rate × weight (use this formula to cross-check values)
+        - Look for numbers that appear to represent weight/quantity in quintals
+        - Focus on numbers that make sense as weight measurements and rates for agricultural commodities
+        
         DOCUMENT NUMBER FORMATS:
         - 9R numbers typically follow format: 90510893(76)/9/01696 or 90510893(76)9/01696 (sometimes / is missing)
         - Look for patterns like: numbers followed by (numbers) followed by /9/ or 9, then more numbers
@@ -143,8 +157,6 @@ class GeminiOCRService:
         {
             "supplier_name": "Name of the supplier/sender (व्यापारी/vyapari in Hindi) (MUST be in English only)",
             "receiver_name": "Name of the receiver (क्रेता/kreta in Hindi) (MUST be in English only)",
-            "rate": "Rate mentioned (numeric value only)",
-            "total_amount": "Total amount (numeric value only)",
             "product_name": "Product/commodity name (MUST be in English only - translate Hindi to English)",
             "vehicle_number": "Vehicle registration number",
             "weight": "Weight mentioned (numeric value only)",
@@ -168,9 +180,14 @@ class GeminiOCRService:
         - Only extract document numbers if they are explicitly mentioned
         - Be very precise with vehicle numbers
         
+        WEIGHT IDENTIFICATION GUIDELINES:
+        - Weight will most probably be 3-digit (like 450, 675) but can also be 4-digit (like 1250)
+        - Look for numbers that appear to represent weight/quantity in quintals
+        - Focus on numbers that make sense as weight measurements for agricultural commodities
+        
         VEHICLE NUMBER FORMAT:
-        - Vehicle numbers follow format: UP55AT3941 (2 letters + 2 numbers + 2 letters + 4 numbers)
-        - Examples: UP55AT3941, UP12CD5678, UP99XY1234
+        - Vehicle numbers follow format: UP55A1396 (2 letters + 2 numbers + 1 letter + 4 numbers)
+        - Examples: UP55A1396, UP12B5678, UP99X1234
         - Look for patterns starting with "UP" followed by numbers and letters
         - Extract the complete vehicle number exactly as written
         - Do not add spaces or modify the format

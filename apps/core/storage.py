@@ -270,7 +270,7 @@ class ImageStorageService:
         
         return images
     
-    def check_required_documents(self, session_id: str, is_up_vehicle: bool = True) -> Dict[str, any]:
+    def check_required_documents(self, session_id: str, is_up_vehicle: bool = True, frontend_session_data: Dict = None) -> Dict[str, any]:
         """
         Check which documents are uploaded and determine if PDF can be generated.
         Now supports both image uploads and manual entry data.
@@ -301,6 +301,22 @@ class ImageStorageService:
                             logger.info(f"Found manual entry data for {doc_type} in session {session_id}")
         except OCRSession.DoesNotExist:
             logger.warning(f"OCRSession {session_id} not found in database")
+            # Use frontend-provided session data if available
+            if frontend_session_data:
+                logger.info(f"Using frontend-provided session data for document check")
+                doc_mapping = {
+                    'bill_data': 'bill',
+                    'nine_hour_data': '9r',
+                    'gate_pass_data': 'gatepass',
+                    'anugya_patra_data': 'anugya'
+                }
+                for frontend_key, doc_type in doc_mapping.items():
+                    doc_data = frontend_session_data.get(frontend_key)
+                    if doc_data and isinstance(doc_data, dict):
+                        # Check if the document has actual data (not empty)
+                        if any(value for value in doc_data.values() if value):
+                            available_docs.add(doc_type)
+                            logger.info(f"Found frontend manual entry data for {doc_type}")
         except Exception as e:
             logger.error(f"Error checking OCRSession data: {e}")
         
@@ -327,7 +343,7 @@ class ImageStorageService:
             'is_up_vehicle': is_up_vehicle
         }
     
-    def create_pdf_from_images(self, entry_id: str, session_id: str, is_up_vehicle: bool = True, bilti_data: Dict = None) -> Dict[str, any]:
+    def create_pdf_from_images(self, entry_id: str, session_id: str, is_up_vehicle: bool = True, bilti_data: Dict = None, frontend_session_data: Dict = None) -> Dict[str, any]:
         """
         Create PDF from session images and delete individual images (local or S3)
         
@@ -341,7 +357,7 @@ class ImageStorageService:
         """
         try:
             # Check if we can generate PDF
-            doc_check = self.check_required_documents(session_id, is_up_vehicle)
+            doc_check = self.check_required_documents(session_id, is_up_vehicle, frontend_session_data)
             
             if not doc_check['can_generate_pdf']:
                 missing_docs = ', '.join(doc_check['missing_documents'])
@@ -353,13 +369,22 @@ class ImageStorageService:
             
             session_images = self.get_session_images(session_id)
             
-            # Get manual entry data from database
+            # Get manual entry data from database or frontend
             session_data = None
             try:
                 session = OCRSession.objects.get(session_id=session_id)
                 session_data = session.documents_data
             except OCRSession.DoesNotExist:
                 logger.warning(f"OCRSession {session_id} not found in database")
+                # Use frontend-provided session data if available
+                if frontend_session_data:
+                    logger.info(f"Using frontend-provided session data for {session_id}")
+                    session_data = {
+                        'bill': frontend_session_data.get('bill_data', {}),
+                        '9r': frontend_session_data.get('nine_hour_data', {}),
+                        'gatepass': frontend_session_data.get('gate_pass_data', {}),
+                        'anugya': frontend_session_data.get('anugya_patra_data', {})
+                    }
             except Exception as e:
                 logger.error(f"Error getting OCRSession data: {e}")
             

@@ -47,15 +47,18 @@ class GeminiOCRService:
             "nine_hour_no": "9R number if mentioned",
             "gate_pass_no": "Gate pass number if mentioned",
             "anugya_patra_no": "Anugya Patra number if mentioned",
-            "bilti_no": "Bilti/Railway Receipt number if mentioned (optional)",
             "confidence_score": "Your confidence in the extraction (0-100)"
         }
         
         CRITICAL INSTRUCTIONS:
         - ALL text fields MUST be in English only
         - If you see Hindi text, you MUST translate it to English
+        - If the product is written in Hindi (e.g., "गेहूँ"), translate it to English (Wheat).
         - Common translations: "gehu" → "wheat", "chawal" → "rice", "makka" → "corn", "jowar" → "sorghum"
-        - If product name has both Hindi and English (e.g., "wheat(gehu)"), use only the English part
+        - If both Hindi and English are present (e.g., wheat (गेहूँ)), keep only the English part (Wheat).
+        - Use singular form (e.g., Wheat not Wheats).
+        - Do not include extra words like "bags", "quintal", "kg" — only the commodity name.
+        - Look for the product/commodity name in columns labeled as "Description", "Nirdirisht Krishi Utpadan Ka Vivran (निर्दिष्ट कृषि उत्पादन का विवरण)", "Krishi Utpadan Ka Naam (कृषि उत्पादन का नाम)", or "Maal Ka Vivaran (माल का विवरण)". 
         - Supplier names in Hindi must be translated to English
         - IMPORTANT: "sender_gst_number" refers to the SUPPLIER's GST number (व्यापारी का GST नंबर), not the receiver's
         - Look for GST numbers near supplier/sender information (व्यापारी/vyapari section)
@@ -65,6 +68,7 @@ class GeminiOCRService:
         - If a numeric field is not found, use null
         - Quantity field represents WEIGHT, not bag count
         - Bag count is separate from quantity/weight
+        - search/find bag count in columns like बैग, बैग की संख्या, बंडल की संख्या, etc.
         - Do not guess or put random values if data is not clearly visible
         - Only extract document numbers if they are explicitly mentioned
         - Be very precise with GST numbers and vehicle numbers
@@ -72,17 +76,23 @@ class GeminiOCRService:
         
         WEIGHT AND RATE IDENTIFICATION GUIDELINES:
         - Rate will always be mostly 4-digit like 2650 (can be 3-4 digits)
+        - Find rate in columns like दर (प्रति क्विंटल), Rate
         - Weight will most probably be 3-digit (like 450, 675) but can also be 4-digit (like 1250)
+        - search quantity/weight in columns like तौल, मात्रा, माप, Qty, वजन
         - To verify: amount = rate × weight (use this formula to cross-check values)
         - Look for numbers that appear to represent weight/quantity in quintals
         - Focus on numbers that make sense as weight measurements and rates for agricultural commodities
+        - For total amount or value of supply, check under:"धनराशि", "Amount", "Total"
         
         VEHICLE NUMBER FORMAT:
         - Vehicle numbers follow format: UP55A1396 (2 letters + 2 numbers + 1 letter + 4 numbers)
+        - If the vehicle number contains separators like / or - (e.g., UP76/K8096, UP76-K8096), remove them and return the cleaned format (UP76K8096).
         - Examples: UP55A1396, UP12B5678, UP99X1234
         - Look for patterns starting with "UP" followed by numbers and letters
         - Extract the complete vehicle number exactly as written
         - Do not add spaces or modify the format
+        - Always output in uppercase.
+        
         
         DOCUMENT NUMBER FORMATS:
         - 9R numbers typically follow format: 90510893(76)/9/01696 or 90510893(76)9/01696 (sometimes / is missing)
@@ -119,7 +129,11 @@ class GeminiOCRService:
         - ALL text fields MUST be in English only
         - If you see Hindi text, you MUST translate it to English
         - Common translations: "gehu" → "wheat", "chawal" → "rice", "makka" → "corn", "jowar" → "sorghum"
-        - If product name has both Hindi and English (e.g., "wheat(gehu)"), use only the English part
+        - If the product is written in Hindi (e.g., "गेहूँ"), translate it to English (Wheat).
+        - If both Hindi and English are present (e.g., wheat (गेहूँ)), keep only the English part (Wheat).
+        - Use singular form (e.g., Wheat not Wheats).
+        - Do not include extra words like "bags", "quintal", "kg" — only the commodity name.
+        - Look for the product/commodity name in columns labeled as "Description", "Nirdirisht Krishi Utpadan Ka Vivran (निर्दिष्ट कृषि उत्पादन का विवरण)", "Krishi Utpadan Ka Naam (कृषि उत्पादन का नाम)", or "Maal Ka Vivaran (माल का विवरण)". 
         - Supplier names in Hindi must be translated to English
         - IMPORTANT: "sender_mandi_license" refers to the SUPPLIER's mandi license (व्यापारी का मंडी लाइसेंस)
         - Look for license numbers near supplier/sender information (व्यापारी/vyapari section)
@@ -185,10 +199,14 @@ class GeminiOCRService:
         - Weight will most probably be 3-digit (like 450, 675) but can also be 4-digit (like 1250)
         - Look for numbers that appear to represent weight/quantity in quintals
         - Focus on numbers that make sense as weight measurements for agricultural commodities
+        - search quantity/weight in columns like तौल, मात्रा, माप, Qty, वजन, etc.
+
         
         VEHICLE NUMBER FORMAT:
         - Vehicle numbers follow format: UP55A1396 (2 letters + 2 numbers + 1 letter + 4 numbers)
         - Examples: UP55A1396, UP12B5678, UP99X1234
+        - If the vehicle number contains separators like / or - (e.g., UP76/K8096, UP76-K8096), remove them and return the cleaned format (UP76K8096).
+        - Always output in uppercase.
         - Look for patterns starting with "UP" followed by numbers and letters
         - Extract the complete vehicle number exactly as written
         - Do not add spaces or modify the format

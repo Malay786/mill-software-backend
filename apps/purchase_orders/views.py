@@ -505,6 +505,103 @@ class PurchaseOrderViewSet(viewsets.ModelViewSet):
                 'success': False,
                 'message': f'Error completing purchase order: {str(e)}'
             }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    @action(detail=False, methods=['get'], url_path='entries/(?P<po_no>[^/.]+)')
+    def get_po_entries(self, request, po_no=None):
+        """Get all weight bridge entries for a specific PO."""
+        try:
+            purchase_order = get_object_or_404(PurchaseOrder, po_no=po_no)
+            
+            # Import here to avoid circular import
+            from apps.weight_bridge.models import WeightBridgeEntry
+            from apps.weight_bridge.serializers import WeightBridgeEntrySerializer
+            
+            # Get all entries for this PO
+            entries = WeightBridgeEntry.objects.filter(po_no=po_no).select_related(
+                'supplier'
+            ).order_by('-entry_time')
+            
+            # Serialize entries
+            serializer = WeightBridgeEntrySerializer(entries, many=True)
+            
+            # Calculate summary stats
+            total_entries = entries.count()
+            total_quantity = sum(entry.net_weight for entry in entries)
+            total_amount = sum(entry.total_amt for entry in entries)
+            
+            return Response({
+                'success': True,
+                'data': serializer.data,
+                'po_details': {
+                    'po_no': purchase_order.po_no,
+                    'supplier_name': purchase_order.supplier.name,
+                    'po_date': purchase_order.po_date,
+                    'rate': purchase_order.total_amount / purchase_order.total_quantity if purchase_order.total_quantity > 0 else 0,
+                    'status': purchase_order.status,
+                    'po_total_weight_quintals': float(purchase_order.total_quantity),  # PO weight in quintals
+                },
+                'summary': {
+                    'total_entries': total_entries,
+                    'total_quantity': float(total_quantity),
+                    'total_amount': float(total_amount),
+                }
+            })
+            
+        except PurchaseOrder.DoesNotExist:
+            return Response({
+                'success': False,
+                'message': f'Purchase order with number {po_no} not found'
+            }, status=status.HTTP_404_NOT_FOUND)
+        except Exception as e:
+            return Response({
+                'success': False,
+                'message': f'Error fetching PO entries: {str(e)}'
+            }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    @action(detail=False, methods=['patch'], url_path='close/(?P<po_no>[^/.]+)')
+    def close_po(self, request, po_no=None):
+        """Close a PO prematurely - admin only."""
+        # Check if user is admin
+        if request.user.role != 'ADMIN':
+            return Response(
+                {"error": "Only admins can close purchase orders"}, 
+                status=status.HTTP_403_FORBIDDEN
+            )
+        
+        try:
+            purchase_order = get_object_or_404(PurchaseOrder, po_no=po_no)
+            
+            # Check if PO is already closed
+            if purchase_order.status == PurchaseOrder.Status.CLOSED:
+                return Response({
+                    'success': False,
+                    'message': f'Purchase order {po_no} is already closed'
+                }, status=status.HTTP_400_BAD_REQUEST)
+            
+            # Update status to CLOSED
+            purchase_order.status = PurchaseOrder.Status.CLOSED
+            purchase_order.save()
+            
+            return Response({
+                'success': True,
+                'message': f'Purchase order {po_no} has been closed successfully',
+                'data': {
+                    'po_no': purchase_order.po_no,
+                    'status': purchase_order.status,
+                    'closed_at': timezone.now().isoformat()
+                }
+            })
+            
+        except PurchaseOrder.DoesNotExist:
+            return Response({
+                'success': False,
+                'message': f'Purchase order with number {po_no} not found'
+            }, status=status.HTTP_404_NOT_FOUND)
+        except Exception as e:
+            return Response({
+                'success': False,
+                'message': f'Error closing purchase order: {str(e)}'
+            }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
     
     def handle_exception(self, exc):
         """Custom exception handling."""

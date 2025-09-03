@@ -34,13 +34,19 @@ class Supplier(models.Model):
     gst_no = models.CharField(
         max_length=50,
         blank=True,
-        help_text="GST registration number"
+        unique=True,
+        null=True,
+        db_index=True,
+        help_text="GST registration number (must be unique)"
     )
     
     mandi_samiti_name = models.CharField(
         max_length=150,
         blank=True,
-        help_text="Mandi Samiti name"
+        unique=True,
+        null=True,
+        db_index=True,
+        help_text="Mandi Samiti name (must be unique)"
     )
     
     address = models.TextField(
@@ -79,6 +85,8 @@ class Supplier(models.Model):
         indexes = [
             models.Index(fields=['name']),
             models.Index(fields=['license_no']),
+            models.Index(fields=['gst_no']),
+            models.Index(fields=['mandi_samiti_name']),
         ]
     
     def __str__(self):

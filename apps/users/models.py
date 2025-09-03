@@ -46,10 +46,7 @@ class User(AbstractUser):
     class UserRole(models.TextChoices):
         ADMIN = 'ADMIN', 'Admin'
         WEIGHT_OPERATOR = 'WEIGHT_OPERATOR', 'Weight Operator'
-        DATA_ENTRY = 'DATA_ENTRY', 'Data Entry'
         ACCOUNTANT = 'ACCOUNTANT', 'Accountant'
-        SUPERVISOR = 'SUPERVISOR', 'Supervisor'
-        SUPPLIER = 'SUPPLIER', 'Supplier'
         BROKER = 'BROKER', 'Broker'
     
     # Custom UUID primary key
@@ -92,7 +89,7 @@ class User(AbstractUser):
     role = models.CharField(
         max_length=20,
         choices=UserRole.choices,
-        default=UserRole.DATA_ENTRY,
+        default=UserRole.WEIGHT_OPERATOR,
         help_text="User role in the system"
     )
     
@@ -149,9 +146,9 @@ class User(AbstractUser):
         return self.role == self.UserRole.WEIGHT_OPERATOR
     
     @property
-    def is_supplier(self):
-        """Check if user is a supplier."""
-        return self.role == self.UserRole.SUPPLIER
+    def is_accountant(self):
+        """Check if user is an accountant."""
+        return self.role == self.UserRole.ACCOUNTANT
     
     @property
     def is_broker(self):

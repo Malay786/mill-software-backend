@@ -229,7 +229,7 @@ class Command(BaseCommand):
                     email='user@example.com',
                     name='Regular User',
                     password='user123',
-                    role='DATA_ENTRY'
+                    role='WEIGHT_OPERATOR'
                 )
             
             # Login regular user

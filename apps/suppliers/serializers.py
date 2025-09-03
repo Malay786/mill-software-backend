@@ -43,14 +43,37 @@ class SupplierSerializer(serializers.ModelSerializer):
         return value.strip()
     
     def validate_gst_no(self, value):
-        """Validate GST number format if provided."""
+        """Validate GST number format and uniqueness if provided."""
         if value and len(value.strip()) > 0:
             # Basic GST number validation (15 characters)
             gst_value = value.strip().upper()
             if len(gst_value) != 15:
                 raise serializers.ValidationError("GST number must be exactly 15 characters.")
+            
+            # Check for uniqueness during updates
+            if self.instance and self.instance.gst_no == gst_value:
+                return gst_value
+                
+            if Supplier.objects.filter(gst_no=gst_value).exists():
+                raise serializers.ValidationError("Supplier with this GST number already exists.")
+            
             return gst_value
-        return value
+        return None  # Return None for empty strings to save as NULL
+    
+    def validate_mandi_samiti_name(self, value):
+        """Validate Mandi Samiti name uniqueness if provided."""
+        if value and len(value.strip()) > 0:
+            mandi_value = value.strip()
+            
+            # Check for uniqueness during updates
+            if self.instance and self.instance.mandi_samiti_name == mandi_value:
+                return mandi_value
+                
+            if Supplier.objects.filter(mandi_samiti_name=mandi_value).exists():
+                raise serializers.ValidationError("Supplier with this Mandi Samiti name already exists.")
+            
+            return mandi_value
+        return None  # Return None for empty strings to save as NULL
 
 
 class SupplierDropdownSerializer(serializers.ModelSerializer):
@@ -100,6 +123,30 @@ class SupplierCreateSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError("Supplier with this license number already exists.")
         
         return license_value
+    
+    def validate_gst_no(self, value):
+        """Validate GST number format and uniqueness during creation."""
+        if value and len(value.strip()) > 0:
+            gst_value = value.strip().upper()
+            if len(gst_value) != 15:
+                raise serializers.ValidationError("GST number must be exactly 15 characters.")
+            
+            if Supplier.objects.filter(gst_no=gst_value).exists():
+                raise serializers.ValidationError("Supplier with this GST number already exists.")
+            
+            return gst_value
+        return None  # Return None for empty strings to save as NULL
+    
+    def validate_mandi_samiti_name(self, value):
+        """Validate Mandi Samiti name uniqueness during creation."""
+        if value and len(value.strip()) > 0:
+            mandi_value = value.strip()
+            
+            if Supplier.objects.filter(mandi_samiti_name=mandi_value).exists():
+                raise serializers.ValidationError("Supplier with this Mandi Samiti name already exists.")
+            
+            return mandi_value
+        return None  # Return None for empty strings to save as NULL
 
 
 class SupplierUpdateSerializer(serializers.ModelSerializer):
@@ -149,6 +196,38 @@ class SupplierUpdateSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError("Supplier with this license number already exists.")
         
         return license_value
+    
+    def validate_gst_no(self, value):
+        """Validate GST number format and uniqueness during update."""
+        if value and len(value.strip()) > 0:
+            gst_value = value.strip().upper()
+            if len(gst_value) != 15:
+                raise serializers.ValidationError("GST number must be exactly 15 characters.")
+            
+            # Exclude current instance from uniqueness check
+            if self.instance and self.instance.gst_no == gst_value:
+                return gst_value
+                
+            if Supplier.objects.filter(gst_no=gst_value).exists():
+                raise serializers.ValidationError("Supplier with this GST number already exists.")
+            
+            return gst_value
+        return None  # Return None for empty strings to save as NULL
+    
+    def validate_mandi_samiti_name(self, value):
+        """Validate Mandi Samiti name uniqueness during update."""
+        if value and len(value.strip()) > 0:
+            mandi_value = value.strip()
+            
+            # Exclude current instance from uniqueness check
+            if self.instance and self.instance.mandi_samiti_name == mandi_value:
+                return mandi_value
+                
+            if Supplier.objects.filter(mandi_samiti_name=mandi_value).exists():
+                raise serializers.ValidationError("Supplier with this Mandi Samiti name already exists.")
+            
+            return mandi_value
+        return None  # Return None for empty strings to save as NULL
 
 
 class SupplierNameByGSTSerializer(serializers.ModelSerializer):

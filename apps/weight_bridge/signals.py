@@ -306,63 +306,24 @@ def recalculate_parent_after_extra_delete(sender, instance, **kwargs):
 
 # ==================== EXTERNAL MODEL SIGNALS ====================
 
-@receiver(post_save, sender=Broker)
-def recalculate_weight_bridge_deductions_on_broker_change(sender, instance, created, **kwargs):
-    """
-    Recalculate all WeightBridgeDeductions when broker's dalali_factor or cd1_percentage changes.
-    """
-    if not created:  # Only recalculate on updates, not creation
-        with transaction.atomic():
-            # Find all WeightBridgeDeductions that use this broker
-            from apps.purchase_orders.models import PurchaseOrder
-            
-            # Get all POs created by this broker
-            broker_pos = PurchaseOrder.objects.filter(created_by=instance.user)
-            po_numbers = list(broker_pos.values_list('po_no', flat=True))
-            
-            if po_numbers:
-                # Get all WeightBridgeDeductions for these POs
-                deductions = WeightBridgeDeduction.objects.filter(
-                    weight_entry__po_no__in=po_numbers
-                )
-                
-                for deduction in deductions:
-                    # Recalculate CD1 amount and total deduction
-                    deduction.cd1_percentage_amount = deduction.calculate_cd1_amount()
-                    deduction.calculate_total_deduction()
-                    
-                    # Save without triggering signals
-                    WeightBridgeDeduction.objects.filter(pk=deduction.pk).update(
-                        cd1_percentage_amount=deduction.cd1_percentage_amount,
-                        dalali_amount=deduction.dalali_amount,
-                        labour_amount=deduction.labour_amount,
-                        # Remove variation and variation_deduction_amount as broker changes
-                        # don't affect bill_weight or net_weight
-                        total_deduction_amount=deduction.total_deduction_amount
-                    )
+# Removed: This signal was causing all previous entries to change when dalali_factor changes
+# @receiver(post_save, sender=Broker)
+# def recalculate_weight_bridge_deductions_on_broker_change(sender, instance, created, **kwargs):
+#     """
+#     DISABLED: This signal was causing all previous entries to recalculate when broker's 
+#     dalali_factor or cd1_percentage changes. This is undesirable as it affects historical data.
+#     """
+#     pass
 
 
-@receiver(post_save, sender=DeductionConfig)
-def recalculate_weight_bridge_deductions_on_config_change(sender, instance, created, **kwargs):
-    """
-    Recalculate all WeightBridgeDeductions when DeductionConfig labour_factor changes.
-    """
-    if not created:  # Only recalculate on updates, not creation
-        with transaction.atomic():
-            # Recalculate all WeightBridgeDeductions
-            deductions = WeightBridgeDeduction.objects.all()
-            
-            for deduction in deductions:
-                # Recalculate labour_amount and total deduction
-                deduction.calculate_total_deduction()
-                
-                # Save without triggering signals
-                WeightBridgeDeduction.objects.filter(pk=deduction.pk).update(
-                    labour_amount=deduction.labour_amount,
-                    # Remove variation and variation_deduction_amount as labour factor changes
-                    # don't affect bill_weight or net_weight
-                    total_deduction_amount=deduction.total_deduction_amount
-                )
+# Removed: This signal was causing all previous entries to change when labour_factor changes
+# @receiver(post_save, sender=DeductionConfig)
+# def recalculate_weight_bridge_deductions_on_config_change(sender, instance, created, **kwargs):
+#     """
+#     DISABLED: This signal was causing all previous entries to recalculate when 
+#     DeductionConfig labour_factor changes. This is undesirable as it affects historical data.
+#     """
+#     pass
 
 
 @receiver(post_save, sender=PurchaseOrder)

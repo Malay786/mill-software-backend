@@ -77,7 +77,11 @@ class OCRDatabaseService:
         try:
             print(f"DEBUG: Storing document data for session {session_id}, document type: {document_type}")
             with transaction.atomic():
-                session = OCRSession.objects.select_for_update().get(session_id=session_id)
+                try:
+                    session = OCRSession.objects.select_for_update().get(session_id=session_id)
+                except OCRSession.DoesNotExist:
+                    print(f"DEBUG: Session {session_id} doesn't exist, this should be handled at the view level")
+                    return False
                 
                 document_data = {
                     'document_type': document_type,
@@ -117,7 +121,10 @@ class OCRDatabaseService:
             
             return True
         except Exception as e:
-            print(f"Error storing document data: {e}")
+            print(f"Error storing document data for session {session_id}: {str(e)}")
+            print(f"Exception type: {type(e).__name__}")
+            import traceback
+            print(f"Traceback: {traceback.format_exc()}")
             return False
     
     def get_session_data(self, session_id: str) -> Optional[Dict[str, Any]]:

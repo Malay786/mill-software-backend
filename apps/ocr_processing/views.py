@@ -884,6 +884,7 @@ class OCRProcessingViewSet(viewsets.ModelViewSet):
                 'supplier_name': validation_data.get('supplier_name', ''),
                 'receiver_name': validation_data.get('receiver_name', ''),
                 'bill_no': validation_data.get('bill_no', ''),
+                'bill_date': validation_data.get('bill_date', ''),
                 'po_no': validation_data.get('po_no', ''),
                 'quantity': validation_data.get('quantity', ''),
                 'bag_count': validation_data.get('bag_count', ''),

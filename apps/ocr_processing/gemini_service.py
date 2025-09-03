@@ -33,6 +33,7 @@ class GeminiOCRService:
             "supplier_name": "Name of the supplier/sender (व्यापारी/vyapari in Hindi) (MUST be in English only)",
             "receiver_name": "Name of the receiver (क्रेता/kreta in Hindi) (MUST be in English only)",
             "bill_no": "Bill number/invoice number",
+            "bill_date": "Bill date in DD-MM-YYYY format (look for bill date/invoice date/document date)",
             "po_no": "Purchase order number (if mentioned)",
             "quantity": "Quantity/weight of goods in quintals/kg (numeric value only) - this is the WEIGHT",
             "bag_count": "Number of bags (numeric value only) - separate from quantity/weight",
@@ -73,6 +74,9 @@ class GeminiOCRService:
         - Only extract document numbers if they are explicitly mentioned
         - Be very precise with GST numbers and vehicle numbers
         - State should be exactly "UP" or "xUP"
+        - For bill_date, look for date fields near bill number or at the top of the document
+        - Convert any date format to DD-MM-YYYY (e.g., "15/03/2024" or "15-03-2024" → "15-03-2024")
+        - If month is in text format, convert to numbers (e.g., "15 Mar 2024" → "15-03-2024")
         
         WEIGHT AND RATE IDENTIFICATION GUIDELINES:
         - Rate will always be mostly 4-digit like 2650 (can be 3-4 digits)

@@ -147,6 +147,7 @@ class OCRValidationService:
             extracted_data['supplier_name'] = bill_extracted.get('supplier_name', '')
             extracted_data['receiver_name'] = bill_extracted.get('receiver_name', '')
             extracted_data['bill_no'] = bill_extracted.get('bill_no', '')
+            extracted_data['bill_date'] = bill_extracted.get('bill_date', '')
             extracted_data['po_no'] = bill_extracted.get('po_no', '')
             extracted_data['product_name'] = bill_extracted.get('product_name', '')
             extracted_data['vehicle_number'] = bill_extracted.get('vehicle_number', '')

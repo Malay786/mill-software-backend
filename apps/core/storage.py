@@ -302,7 +302,7 @@ class ImageStorageService:
             'is_up_vehicle': is_up_vehicle
         }
     
-    def create_pdf_from_images(self, entry_id: str, session_id: str, is_up_vehicle: bool = True) -> Dict[str, any]:
+    def create_pdf_from_images(self, entry_id: str, session_id: str, is_up_vehicle: bool = True, bilti_data: Dict = None) -> Dict[str, any]:
         """
         Create PDF from session images and delete individual images (local or S3)
         
@@ -338,7 +338,7 @@ class ImageStorageService:
                 
                 try:
                     # Create PDF locally
-                    self._create_pdf_file(temp_pdf_path, session_images, entry_id, session_id)
+                    self._create_pdf_file(temp_pdf_path, session_images, entry_id, session_id, bilti_data)
                     temp_pdf_created = True
                     
                     # Upload to S3
@@ -378,7 +378,7 @@ class ImageStorageService:
             else:
                 # Local storage
                 pdf_path = self.entry_pdfs_path / pdf_filename
-                self._create_pdf_file(pdf_path, session_images, entry_id, session_id)
+                self._create_pdf_file(pdf_path, session_images, entry_id, session_id, bilti_data)
                 
                 # Delete individual images after successful PDF creation
                 self._delete_session_images(session_id)
@@ -400,7 +400,7 @@ class ImageStorageService:
                 'error': f'Failed to create PDF: {str(e)}'
             }
     
-    def _create_pdf_file(self, pdf_path: Path, session_images: Dict[str, str], entry_id: str, session_id: str):
+    def _create_pdf_file(self, pdf_path: Path, session_images: Dict[str, str], entry_id: str, session_id: str, bilti_data: Dict = None):
         """
         Create PDF file from images (local or S3) - One image per page
         """
@@ -426,6 +426,36 @@ class ImageStorageService:
             display_name = self._get_display_name(doc_type)
             c.drawString(50, y_pos, f"{i}. {display_name}")
             y_pos -= 20
+            
+        # Add bilti information if available
+        if bilti_data and not bilti_data.get('skipped', False):
+            y_pos -= 10
+            c.setFont("Helvetica-Bold", 12)
+            c.drawString(50, y_pos, "Bilti Information:")
+            y_pos -= 20
+            
+            c.setFont("Helvetica", 10)
+            if bilti_data.get('bilti_no'):
+                c.drawString(70, y_pos, f"Bilti Number: {bilti_data['bilti_no']}")
+                y_pos -= 15
+            if bilti_data.get('railway_station'):
+                c.drawString(70, y_pos, f"Railway Station: {bilti_data['railway_station']}")
+                y_pos -= 15
+            if bilti_data.get('consignment_no'):
+                c.drawString(70, y_pos, f"Consignment Number: {bilti_data['consignment_no']}")
+                y_pos -= 15
+            if bilti_data.get('date_of_dispatch'):
+                c.drawString(70, y_pos, f"Date of Dispatch: {bilti_data['date_of_dispatch']}")
+                y_pos -= 15
+            
+            if bilti_data.get('has_bilti_scan'):
+                c.drawString(70, y_pos, "✓ Bilti document scan included")
+            else:
+                c.drawString(70, y_pos, "• Bilti data entered manually")
+        elif bilti_data and bilti_data.get('skipped', False):
+            y_pos -= 10
+            c.setFont("Helvetica", 10)
+            c.drawString(50, y_pos, "Bilti Information: Skipped")
         
         # Add images - one per page
         for doc_type, image_path in session_images.items():

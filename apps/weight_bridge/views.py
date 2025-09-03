@@ -200,11 +200,15 @@ class WeightBridgeEntryViewSet(viewsets.ModelViewSet):
             
             logger.info(f"Vehicle: {vehicle_no}, Is UP: {is_up_vehicle}")
             
+            # Get bilti data from request if provided
+            bilti_data = request.data.get('bilti_data')
+            
             # Generate PDF
             pdf_result = image_storage_service.create_pdf_from_images(
                 str(weight_entry.weight_entry_id),
                 session_id,
-                is_up_vehicle
+                is_up_vehicle,
+                bilti_data
             )
             
             logger.info(f"PDF generation result: {pdf_result}")

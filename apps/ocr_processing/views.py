@@ -97,9 +97,17 @@ class OCRProcessingViewSet(viewsets.ModelViewSet):
     @action(detail=False, methods=['post'], url_path='validate/bill')
     def validate_bill(self, request):
         """
-        Validate extracted bill data
+        Validate extracted bill data or create session from manual entry
         """
-        return self._validate_document(request, DocumentType.BILL)
+        # Check if this is a manual entry (temp session ID)
+        session_id = request.data.get('session_id', '')
+        
+        if session_id.startswith('temp-'):
+            # This is manual entry, create actual session and store data
+            return self._handle_manual_bill_entry(request)
+        else:
+            # This is validation of scanned document
+            return self._validate_document(request, DocumentType.BILL)
     
     @action(detail=False, methods=['post'], url_path='save/bill')
     def save_bill(self, request):
@@ -120,9 +128,17 @@ class OCRProcessingViewSet(viewsets.ModelViewSet):
     @action(detail=False, methods=['post'], url_path='validate/nine-hour')
     def validate_nine_hour(self, request):
         """
-        Validate extracted 9-hour data
+        Validate extracted 9-hour data or create session from manual entry
         """
-        return self._validate_document(request, DocumentType.NINE_HOUR)
+        # Check if this is a manual entry (temp session ID)
+        session_id = request.data.get('session_id', '')
+        
+        if session_id.startswith('temp-9hour-'):
+            # This is manual entry, create actual session and store data
+            return self._handle_manual_document_entry(request, DocumentType.NINE_HOUR)
+        else:
+            # This is validation of scanned document
+            return self._validate_document(request, DocumentType.NINE_HOUR)
     
     @action(detail=False, methods=['post'], url_path='save/nine-hour')
     def save_nine_hour(self, request):
@@ -143,9 +159,17 @@ class OCRProcessingViewSet(viewsets.ModelViewSet):
     @action(detail=False, methods=['post'], url_path='validate/gate-pass')
     def validate_gate_pass(self, request):
         """
-        Validate extracted gate pass data
+        Validate extracted gate pass data or create session from manual entry
         """
-        return self._validate_document(request, DocumentType.GATE_PASS)
+        # Check if this is a manual entry (temp session ID)
+        session_id = request.data.get('session_id', '')
+        
+        if session_id.startswith('temp-gatepass-'):
+            # This is manual entry, create actual session and store data
+            return self._handle_manual_document_entry(request, DocumentType.GATE_PASS)
+        else:
+            # This is validation of scanned document
+            return self._validate_document(request, DocumentType.GATE_PASS)
     
     @action(detail=False, methods=['post'], url_path='save/gate-pass')
     def save_gate_pass(self, request):
@@ -166,9 +190,17 @@ class OCRProcessingViewSet(viewsets.ModelViewSet):
     @action(detail=False, methods=['post'], url_path='validate/anuyog-patra')
     def validate_anuyog_patra(self, request):
         """
-        Validate extracted anuyog patra data
+        Validate extracted anuyog patra data or create session from manual entry
         """
-        return self._validate_document(request, DocumentType.ANUYOG_PATRA)
+        # Check if this is a manual entry (temp session ID)
+        session_id = request.data.get('session_id', '')
+        
+        if session_id.startswith('temp-anugya-'):
+            # This is manual entry, create actual session and store data
+            return self._handle_manual_document_entry(request, DocumentType.ANUYOG_PATRA)
+        else:
+            # This is validation of scanned document
+            return self._validate_document(request, DocumentType.ANUYOG_PATRA)
     
     @action(detail=False, methods=['post'], url_path='save/anuyog-patra')
     def save_anuyog_patra(self, request):
@@ -671,3 +703,246 @@ class OCRProcessingViewSet(viewsets.ModelViewSet):
                 "Compare all documents",
                 "Finalize weight bridge entry"
             ]
+    
+    def _handle_manual_bill_entry(self, request):
+        """
+        Handle manual bill entry without file upload
+        """
+        try:
+            # Parse validation data
+            validation_data = {}
+            for key, value in request.data.items():
+                if key.startswith('validation_data[') and key.endswith(']'):
+                    field_name = key.replace('validation_data[', '').replace(']', '')
+                    validation_data[field_name] = value
+                elif key == 'validation_data' and isinstance(value, dict):
+                    validation_data = value
+            
+            # Create actual session
+            vehicle_number = validation_data.get('vehicle_number', '')
+            session_id = self.database_service.create_ocr_session(vehicle_number, request.user)
+            
+            # Get the session that was created
+            session = OCRSession.objects.get(session_id=session_id)
+            
+            # Update session with extracted vehicle number and determine type
+            if vehicle_number:
+                session.vehicle_number = vehicle_number
+                
+                # Determine if UP vehicle and set required documents
+                is_up_vehicle = self.validation_service._is_up_vehicle(vehicle_number)
+                required_documents = self.validation_service._get_required_documents(is_up_vehicle)
+                
+                session.is_up_vehicle = is_up_vehicle
+                session.required_documents = required_documents
+                session.save()
+            
+            # Convert validation_data to extracted_data format
+            extracted_data = {
+                'supplier_name': validation_data.get('supplier_name', ''),
+                'receiver_name': validation_data.get('receiver_name', ''),
+                'bill_no': validation_data.get('bill_no', ''),
+                'po_no': validation_data.get('po_no', ''),
+                'quantity': validation_data.get('quantity', ''),
+                'bag_count': validation_data.get('bag_count', ''),
+                'hsn_code': validation_data.get('hsn_code', ''),
+                'rate': validation_data.get('rate', ''),
+                'value_of_supply': validation_data.get('value_of_supply', ''),
+                'product_name': validation_data.get('product_name', ''),
+                'vehicle_number': validation_data.get('vehicle_number', ''),
+                'sender_gst': validation_data.get('sender_gst', ''),
+                'receiver_gst': validation_data.get('receiver_gst', ''),
+                'state': validation_data.get('state', ''),
+                'nine_hour_no': validation_data.get('nine_hour_no', ''),
+                'gate_pass_no': validation_data.get('gate_pass_no', ''),
+                'anugya_patra_no': validation_data.get('anugya_patra_no', ''),
+                'bilti_no': validation_data.get('bilti_no', ''),
+                'is_up_vehicle': is_up_vehicle if vehicle_number else None,
+                'required_documents': required_documents if vehicle_number else [],
+                'next_steps': self._get_next_steps(is_up_vehicle) if vehicle_number else []
+            }
+            
+            # Store document data in database
+            success = self.database_service.store_document_data(
+                session_id=session_id,
+                document_type=DocumentType.BILL,
+                extracted_data=extracted_data,
+                image_path=None,  # No image for manual entry
+                confidence_score=100,  # Manual entry has full confidence
+                validation_data=validation_data,
+                is_validated=True
+            )
+            
+            if success:
+                # Update session status
+                session.documents_uploaded = [DocumentType.BILL]
+                session.documents_processed = [DocumentType.BILL]
+                session.status = ProcessingStatus.COMPLETED
+                session.is_validated = True
+                session.validated_by = request.user
+                session.validated_at = timezone.now()
+                session.save()
+                
+                # Log the activity
+                OCRProcessingLog.objects.create(
+                    session_id=session_id,
+                    activity_type='manual_entry',
+                    document_type=DocumentType.BILL,
+                    status=ProcessingStatus.COMPLETED,
+                    success=True
+                )
+                
+                return Response({
+                    'success': True,
+                    'message': 'Manual bill entry validated successfully',
+                    'data': {
+                        'session_id': session_id,
+                        'document_type': DocumentType.BILL,
+                        'validation_data': validation_data,
+                        'is_validated': True,
+                        'vehicle_number': vehicle_number,
+                        'is_up_vehicle': is_up_vehicle,
+                        'required_documents': required_documents,
+                        'next_steps': self._get_next_steps(is_up_vehicle) if vehicle_number else []
+                    }
+                }, status=status.HTTP_200_OK)
+            else:
+                return Response({
+                    'success': False,
+                    'error': 'Failed to save manual entry data'
+                }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+                
+        except Exception as e:
+            return Response({
+                'success': False,
+                'error': f'Manual bill entry failed: {str(e)}'
+            }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+    
+    def _handle_manual_document_entry(self, request, document_type):
+        """
+        Handle manual document entry without file upload for any document type
+        """
+        try:
+            # Parse validation data
+            validation_data = {}
+            for key, value in request.data.items():
+                if key.startswith('validation_data[') and key.endswith(']'):
+                    field_name = key.replace('validation_data[', '').replace(']', '')
+                    validation_data[field_name] = value
+                elif key == 'validation_data' and isinstance(value, dict):
+                    validation_data = value
+            
+            # Create actual session
+            vehicle_number = validation_data.get('vehicle_number', '')
+            session_id = self.database_service.create_ocr_session(vehicle_number, request.user)
+            
+            # Get the session that was created
+            session = OCRSession.objects.get(session_id=session_id)
+            
+            # Update session with extracted vehicle number and determine type
+            if vehicle_number:
+                session.vehicle_number = vehicle_number
+                
+                # Determine if UP vehicle and set required documents
+                is_up_vehicle = self.validation_service._is_up_vehicle(vehicle_number)
+                required_documents = self.validation_service._get_required_documents(is_up_vehicle)
+                
+                session.is_up_vehicle = is_up_vehicle
+                session.required_documents = required_documents
+                session.save()
+            
+            # Convert validation_data to extracted_data format based on document type
+            extracted_data = self._build_extracted_data_for_document_type(validation_data, document_type)
+            
+            # Store document data in database
+            success = self.database_service.store_document_data(
+                session_id=session_id,
+                document_type=document_type,
+                extracted_data=extracted_data,
+                image_path=None,  # No image for manual entry
+                confidence_score=100,  # Manual entry has full confidence
+                validation_data=validation_data,
+                is_validated=True
+            )
+            
+            if success:
+                # Update session status
+                session.documents_uploaded = [document_type]
+                session.documents_processed = [document_type]
+                session.status = ProcessingStatus.COMPLETED
+                session.is_validated = True
+                session.validated_by = request.user
+                session.validated_at = timezone.now()
+                session.save()
+                
+                # Log the activity
+                OCRProcessingLog.objects.create(
+                    session_id=session_id,
+                    activity_type='manual_entry',
+                    document_type=document_type,
+                    status=ProcessingStatus.COMPLETED,
+                    success=True
+                )
+                
+                return Response({
+                    'success': True,
+                    'message': f'Manual {document_type.lower()} entry validated successfully',
+                    'data': {
+                        'session_id': session_id,
+                        'document_type': document_type,
+                        'validation_data': validation_data,
+                        'is_validated': True,
+                        'vehicle_number': vehicle_number,
+                        'is_up_vehicle': session.is_up_vehicle,
+                        'required_documents': session.required_documents,
+                        'next_steps': self._get_next_steps(session.is_up_vehicle) if vehicle_number else []
+                    }
+                }, status=status.HTTP_200_OK)
+            else:
+                return Response({
+                    'success': False,
+                    'error': 'Failed to save manual entry data'
+                }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+                
+        except Exception as e:
+            return Response({
+                'success': False,
+                'error': f'Manual {document_type.lower()} entry failed: {str(e)}'
+            }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+    
+    def _build_extracted_data_for_document_type(self, validation_data, document_type):
+        """
+        Build extracted data structure based on document type
+        """
+        if document_type == DocumentType.NINE_HOUR:
+            return {
+                'supplier_name': validation_data.get('supplier_name', ''),
+                'receiver_name': validation_data.get('receiver_name', ''),
+                'product_name': validation_data.get('product_name', ''),
+                'rate': validation_data.get('rate', ''),
+                'total_amount': validation_data.get('total_amount', ''),
+                'weight': validation_data.get('weight', ''),
+                'nine_hour_no': validation_data.get('nine_hour_no', '')
+            }
+        elif document_type == DocumentType.GATE_PASS:
+            return {
+                'supplier_name': validation_data.get('supplier_name', ''),
+                'receiver_name': validation_data.get('receiver_name', ''),
+                'rate': validation_data.get('rate', ''),
+                'total_amount': validation_data.get('total_amount', ''),
+                'weight': validation_data.get('weight', ''),
+                'product_name': validation_data.get('product_name', ''),
+                'gate_pass_no': validation_data.get('gate_pass_no', '')
+            }
+        elif document_type == DocumentType.ANUYOG_PATRA:
+            return {
+                'anugya_patra_no': validation_data.get('anugya_patra_no', ''),
+                'product_name': validation_data.get('product_name', ''),
+                'total_weight': validation_data.get('total_weight', ''),
+                'supplier_name': validation_data.get('supplier_name', ''),
+                'receiver_name': validation_data.get('receiver_name', ''),
+                'date_issued': validation_data.get('date_issued', '')
+            }
+        else:
+            # Fallback for any other document types
+            return validation_data

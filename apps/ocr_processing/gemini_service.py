@@ -47,6 +47,7 @@ class GeminiOCRService:
             "nine_hour_no": "9R number if mentioned",
             "gate_pass_no": "Gate pass number if mentioned",
             "anugya_patra_no": "Anugya Patra number if mentioned",
+            "bilti_no": "Bilti/Railway Receipt number if mentioned (optional)",
             "confidence_score": "Your confidence in the extraction (0-100)"
         }
         

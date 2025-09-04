@@ -13,10 +13,10 @@ class OrderItemInline(admin.TabularInline):
 
 @admin.register(PurchaseOrder)
 class PurchaseOrderAdmin(admin.ModelAdmin):
-    list_display = ['po_no', 'supplier', 'po_date', 'delivery_date', 'status', 'total_amount']
+    list_display = ['po_no', 'supplier', 'po_date', 'delivery_date', 'status', 'total_amount', 'left_quantity']
     list_filter = ['status', 'po_date', 'delivery_date', 'created_at']
     search_fields = ['po_no', 'supplier__name']
-    readonly_fields = ['po_id', 'created_at', 'updated_at']
+    readonly_fields = ['po_id', 'left_quantity', 'created_at', 'updated_at']
     date_hierarchy = 'po_date'
     inlines = [OrderItemInline]
     
@@ -28,7 +28,7 @@ class PurchaseOrderAdmin(admin.ModelAdmin):
             'fields': ('po_date', 'delivery_date')
         }),
         ('Status & Totals', {
-            'fields': ('status', 'total_quantity', 'total_amount')
+            'fields': ('status', 'total_quantity', 'total_amount', 'left_quantity')
         }),
         ('Timestamps', {
             'fields': ('created_at', 'updated_at'),

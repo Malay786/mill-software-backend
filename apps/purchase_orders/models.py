@@ -89,6 +89,14 @@ class PurchaseOrder(models.Model):
         help_text="Total order amount"
     )
     
+    left_quantity = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        validators=[MinValueValidator(Decimal('0.00'))],
+        default=Decimal('0.00'),
+        help_text="Remaining quantity to be received (auto-calculated)"
+    )
+    
     # Timestamps
     created_at = models.DateTimeField(
         auto_now_add=True,
@@ -113,6 +121,27 @@ class PurchaseOrder(models.Model):
     
     def __str__(self):
         return f"PO {self.po_no} - {self.supplier.name}"
+    
+    def update_left_quantity(self):
+        """
+        Calculate and update left_quantity based on weight bridge entries.
+        left_quantity = total_quantity - sum(bill_weight of all weight bridge entries)
+        """
+        from apps.weight_bridge.models import WeightBridgeEntry
+        from decimal import Decimal
+        
+        # Get sum of bill weights for this PO
+        total_received = WeightBridgeEntry.objects.filter(
+            po_no=self.po_no
+        ).aggregate(
+            total=models.Sum('bill_weight')
+        )['total'] or Decimal('0.00')
+        
+        # Calculate left quantity
+        self.left_quantity = max(Decimal('0.00'), self.total_quantity - total_received)
+        self.save(update_fields=['left_quantity'])
+        
+        return self.left_quantity
     
     @classmethod
     def generate_po_number(cls):

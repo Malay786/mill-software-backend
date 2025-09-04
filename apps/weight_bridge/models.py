@@ -194,6 +194,10 @@ class WeightBridgeEntry(models.Model):
             self.delivery_type = self.calculate_delivery_type()
         
         super().save(*args, **kwargs)
+        
+        # Update PO left_quantity after saving weight bridge entry
+        if self.po_no:
+            self.update_po_left_quantity()
     
     def calculate_order(self) -> int:
         """
@@ -276,6 +280,37 @@ class WeightBridgeEntry(models.Model):
         except Exception:
             # If any error occurs, use the rate field as fallback
             return self.rate if self.rate > 0 else Decimal('0.00')
+    
+    def update_po_left_quantity(self):
+        """
+        Update the left_quantity of the associated Purchase Order.
+        This is called after saving a weight bridge entry.
+        """
+        try:
+            from apps.purchase_orders.models import PurchaseOrder
+            
+            # Get the PurchaseOrder by po_no
+            po = PurchaseOrder.objects.filter(po_no=self.po_no).first()
+            if po:
+                po.update_left_quantity()
+        except Exception as e:
+            # Log the error but don't prevent the weight bridge entry from being saved
+            print(f"Error updating PO left_quantity: {e}")
+    
+    def delete(self, *args, **kwargs):
+        """Update PO left_quantity before deleting weight bridge entry."""
+        po_no = self.po_no  # Store po_no before deletion
+        super().delete(*args, **kwargs)
+        
+        # Update PO left_quantity after deleting weight bridge entry
+        if po_no:
+            try:
+                from apps.purchase_orders.models import PurchaseOrder
+                po = PurchaseOrder.objects.filter(po_no=po_no).first()
+                if po:
+                    po.update_left_quantity()
+            except Exception as e:
+                print(f"Error updating PO left_quantity after deletion: {e}")
     
     def __str__(self):
         return f"Vehicle {self.vehicle_no} - {self.supplier.name} ({self.entry_time.strftime('%Y-%m-%d %H:%M')})"

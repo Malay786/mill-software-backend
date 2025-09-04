@@ -609,6 +609,7 @@ class WeightBridgeEntryWithDeductionSerializer(serializers.ModelSerializer):
                 'labour_amount': float(deduction.labour_amount),
                 'tds_amount': float(deduction.tds_amount),
                 'cd1_percentage_amount': float(deduction.cd1_percentage_amount),
+                'bal_sauda': float(deduction.bal_sauda) if deduction.bal_sauda else 0.0,
                 'total_deduction_amount': float(deduction.total_deduction_amount),
                 'protein_deductions': ProteinDeductionSerializer(deduction.protein_deductions.all(), many=True).data,
                 'moisture_deductions': MoistureDeductionSerializer(deduction.moisture_deductions.all(), many=True).data,
@@ -685,3 +686,88 @@ class AdminExtraDeductionSerializer(serializers.ModelSerializer):
             'created_at', 'updated_at'
         ]
         read_only_fields = ['id', 'created_at', 'updated_at']
+
+
+# Admin-specific input serializers for creating deductions
+class AdminProteinDeductionInputSerializer(serializers.ModelSerializer):
+    """Serializer for creating/updating ProteinDeduction - admin input with deduction_percentage and no_of_bags."""
+    
+    class Meta:
+        model = ProteinDeduction
+        fields = [
+            'stack_no', 'protein_percentage', 'remark', 'deduction_percentage', 'no_of_bags'
+        ]
+
+
+class AdminMoistureDeductionInputSerializer(serializers.ModelSerializer):
+    """Serializer for creating/updating MoistureDeduction - admin input with deduction_percentage and no_of_bags."""
+    
+    class Meta:
+        model = MoistureDeduction
+        fields = [
+            'stack_no', 'moisture_percentage', 'remark', 'deduction_percentage', 'no_of_bags'
+        ]
+
+
+class AdminBardanaDeductionInputSerializer(serializers.ModelSerializer):
+    """Serializer for creating/updating BardanaDeduction - admin input (same as operator since no percentage field)."""
+    
+    class Meta:
+        model = BardanaDeduction
+        fields = [
+            'number_of_bags', 'bag_type', 'quality', 'remark'
+        ]
+    
+    def validate(self, data):
+        """Validate that plastic bags can only have quality 0 or 7."""
+        bag_type = data.get('bag_type')
+        quality = data.get('quality')
+        
+        if bag_type == 'plastic' and quality not in ['0', '7']:
+            raise serializers.ValidationError({
+                'quality': f"For plastic bags, quality must be either '0' or '7'. Current value: {quality}"
+            })
+        
+        return data
+
+
+class AdminExtraDeductionInputSerializer(serializers.ModelSerializer):
+    """Serializer for creating/updating ExtraDeduction - admin input with deduction_percentage and no_of_bags."""
+    
+    class Meta:
+        model = ExtraDeduction
+        fields = [
+            'remark', 'deduction_percentage', 'no_of_bags'
+        ]
+
+
+class AdminCreateDeductionSerializer(serializers.ModelSerializer):
+    """Serializer for creating WeightBridgeDeduction by weight bridge entry ID - admin input with percentages."""
+    
+    weight_entry_id = serializers.UUIDField(
+        help_text="Weight bridge entry ID to create deduction for"
+    )
+    protein_deductions = AdminProteinDeductionInputSerializer(many=True, required=False)
+    moisture_deductions = AdminMoistureDeductionInputSerializer(many=True, required=False)
+    bardana_deductions = AdminBardanaDeductionInputSerializer(many=True, required=False)
+    extra_deductions = AdminExtraDeductionInputSerializer(many=True, required=False)
+    
+    class Meta:
+        model = WeightBridgeDeduction
+        fields = [
+            'weight_entry_id',
+            'protein_deductions',
+            'moisture_deductions',
+            'bardana_deductions',
+            'extra_deductions'
+        ]
+    
+    def validate_weight_entry_id(self, value):
+        """Validate that the weight bridge entry exists and doesn't already have a deduction."""
+        try:
+            weight_entry = WeightBridgeEntry.objects.get(weight_entry_id=value)
+            if hasattr(weight_entry, 'deduction'):
+                raise serializers.ValidationError("This weight bridge entry already has a deduction.")
+            return value
+        except WeightBridgeEntry.DoesNotExist:
+            raise serializers.ValidationError("Weight bridge entry not found.")

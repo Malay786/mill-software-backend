@@ -514,15 +514,15 @@ class PurchaseOrderViewSet(viewsets.ModelViewSet):
             
             # Import here to avoid circular import
             from apps.weight_bridge.models import WeightBridgeEntry
-            from apps.weight_bridge.serializers import WeightBridgeEntrySerializer
+            from apps.weight_bridge.serializers import WeightBridgeEntryWithDeductionSerializer
             
-            # Get all entries for this PO
+            # Get all entries for this PO with deduction data
             entries = WeightBridgeEntry.objects.filter(po_no=po_no).select_related(
                 'supplier'
-            ).order_by('-entry_time')
+            ).prefetch_related('deduction').order_by('-entry_time')
             
-            # Serialize entries
-            serializer = WeightBridgeEntrySerializer(entries, many=True)
+            # Serialize entries with deduction data
+            serializer = WeightBridgeEntryWithDeductionSerializer(entries, many=True)
             
             # Calculate summary stats
             total_entries = entries.count()

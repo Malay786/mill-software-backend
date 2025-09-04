@@ -445,6 +445,7 @@ class OrderItemViewSet(viewsets.ModelViewSet):
                         },
                         'total_quantity': 0,  # Will be calculated from items
                         'total_amount': 0,    # Will be calculated from items
+                        'left_quantity': item.po.left_quantity,  # Current left quantity from PO
                         'created_at': item.po.created_at,
                         'updated_at': item.po.updated_at,
                         'items': []

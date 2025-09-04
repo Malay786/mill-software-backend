@@ -1398,6 +1398,8 @@ class WeightBridgeDeductionViewSet(viewsets.ModelViewSet):
             return OperatorDeductionInputSerializer
         elif self.action == 'operator_create':
             return OperatorCreateDeductionSerializer
+        elif self.action == 'admin_create':
+            return OperatorCreateDeductionSerializer  # Reuse the same serializer but handle differently
         elif self.action == 'admin_update':
             return AdminDeductionUpdateSerializer
         elif self.action == 'all_deductions':
@@ -1486,6 +1488,164 @@ class WeightBridgeDeductionViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
     
+    @action(detail=False, methods=['post'])
+    def admin_create(self, request):
+        """Create deduction by weight bridge entry ID - admin endpoint with deduction percentages."""
+        # Check if user is admin
+        if not hasattr(request.user, 'role') or request.user.role != 'ADMIN':
+            return Response(
+                {"detail": "Only admin users can create deductions with percentages"},
+                status=status.HTTP_403_FORBIDDEN
+            )
+            
+        try:
+            # Import the AdminCreateDeductionSerializer
+            from .serializers import AdminCreateDeductionSerializer
+            import logging
+            logger = logging.getLogger(__name__)
+            
+            # Debug logging
+            logger.info(f"Admin create deduction request data: {request.data}")
+            
+            serializer = AdminCreateDeductionSerializer(data=request.data)
+            
+            if serializer.is_valid():
+                logger.info(f"AdminCreateDeductionSerializer validation successful: {serializer.validated_data}")
+                # Get the weight bridge entry
+                weight_entry = WeightBridgeEntry.objects.get(
+                    weight_entry_id=serializer.validated_data['weight_entry_id']
+                )
+                
+                # Check if deduction already exists for this weight entry
+                if WeightBridgeDeduction.objects.filter(weight_entry=weight_entry).exists():
+                    return Response(
+                        {"detail": "Deduction already exists for this weight entry"},
+                        status=status.HTTP_400_BAD_REQUEST
+                    )
+                
+                # Create the main deduction with admin-provided values
+                deduction_data = {
+                    'weight_entry': weight_entry,
+                    'op_inop': serializer.validated_data.get('op_inop', 'op'),  # Allow admin to set this
+                    'hecto_litre_weight': None  # Default to None
+                }
+                
+                deduction = WeightBridgeDeduction.objects.create(**deduction_data)
+                
+                # Create protein deductions with admin-provided deduction_percentage
+                if 'protein_deductions' in serializer.validated_data:
+                    logger.info(f"Creating protein deductions: {serializer.validated_data['protein_deductions']}")
+                    for protein_data in serializer.validated_data['protein_deductions']:
+                        protein_data['deduction'] = deduction
+                        
+                        logger.info(f"Processing protein data before processing: {protein_data}")
+                        
+                        # Admin can set deduction_percentage, convert to deduction_amount
+                        if 'deduction_percentage' in protein_data:
+                            bill_weight = weight_entry.bill_weight or Decimal('0.00')
+                            deduction_percentage = Decimal(str(protein_data['deduction_percentage']))
+                            protein_data['deduction_amount'] = (bill_weight * deduction_percentage) / Decimal('100.00')
+                            # Keep the deduction_percentage in the record
+                        else:
+                            protein_data['deduction_percentage'] = Decimal('0.00')
+                            protein_data['deduction_amount'] = Decimal('0.00')
+                        
+                        # Ensure no_of_bags is set
+                        if 'no_of_bags' not in protein_data:
+                            protein_data['no_of_bags'] = 0
+                        
+                        logger.info(f"Creating protein deduction with data: {protein_data}")
+                        created_protein = ProteinDeduction.objects.create(**protein_data)
+                        logger.info(f"Created protein deduction: ID={created_protein.id}, deduction_percentage={created_protein.deduction_percentage}, no_of_bags={created_protein.no_of_bags}")
+                
+                # Create moisture deductions with admin-provided deduction_percentage
+                if 'moisture_deductions' in serializer.validated_data:
+                    logger.info(f"Creating moisture deductions: {serializer.validated_data['moisture_deductions']}")
+                    for moisture_data in serializer.validated_data['moisture_deductions']:
+                        moisture_data['deduction'] = deduction
+                        
+                        logger.info(f"Processing moisture data before processing: {moisture_data}")
+                        
+                        # Admin can set deduction_percentage, convert to deduction_amount
+                        if 'deduction_percentage' in moisture_data:
+                            bill_weight = weight_entry.bill_weight or Decimal('0.00')
+                            deduction_percentage = Decimal(str(moisture_data['deduction_percentage']))
+                            moisture_data['deduction_amount'] = (bill_weight * deduction_percentage) / Decimal('100.00')
+                            # Keep the deduction_percentage in the record
+                        else:
+                            moisture_data['deduction_percentage'] = Decimal('0.00')
+                            moisture_data['deduction_amount'] = Decimal('0.00')
+                        
+                        # Ensure no_of_bags is set
+                        if 'no_of_bags' not in moisture_data:
+                            moisture_data['no_of_bags'] = 0
+                        
+                        logger.info(f"Creating moisture deduction with data: {moisture_data}")
+                        created_moisture = MoistureDeduction.objects.create(**moisture_data)
+                        logger.info(f"Created moisture deduction: ID={created_moisture.id}, deduction_percentage={created_moisture.deduction_percentage}, no_of_bags={created_moisture.no_of_bags}")
+                
+                # Create bardana deductions (no percentage calculation needed)
+                if 'bardana_deductions' in serializer.validated_data:
+                    for bardana_data in serializer.validated_data['bardana_deductions']:
+                        bardana_data['deduction'] = deduction
+                        BardanaDeduction.objects.create(**bardana_data)
+                
+                # Create extra deductions with admin-provided deduction_percentage
+                if 'extra_deductions' in serializer.validated_data:
+                    logger.info(f"Creating extra deductions: {serializer.validated_data['extra_deductions']}")
+                    for extra_data in serializer.validated_data['extra_deductions']:
+                        extra_data['deduction'] = deduction
+                        
+                        logger.info(f"Processing extra data before processing: {extra_data}")
+                        
+                        # Admin can set deduction_percentage, convert to deduction_amount
+                        if 'deduction_percentage' in extra_data:
+                            bill_weight = weight_entry.bill_weight or Decimal('0.00')
+                            deduction_percentage = Decimal(str(extra_data['deduction_percentage']))
+                            extra_data['deduction_amount'] = (bill_weight * deduction_percentage) / Decimal('100.00')
+                            # Keep the deduction_percentage in the record
+                        else:
+                            extra_data['deduction_percentage'] = Decimal('0.00')
+                            extra_data['deduction_amount'] = Decimal('0.00')
+                        
+                        # Ensure no_of_bags is set
+                        if 'no_of_bags' not in extra_data:
+                            extra_data['no_of_bags'] = 0
+                        
+                        logger.info(f"Creating extra deduction with data: {extra_data}")
+                        created_extra = ExtraDeduction.objects.create(**extra_data)
+                        logger.info(f"Created extra deduction: ID={created_extra.id}, deduction_percentage={created_extra.deduction_percentage}, no_of_bags={created_extra.no_of_bags}")
+                
+                # Calculate and update total deductions
+                deduction.calculate_total_deduction()
+                deduction.save()
+                
+                # Update QA status to True when admin creates deduction
+                weight_entry.qa_status = True
+                weight_entry.save(update_fields=['qa_status'])
+                logger.info(f"Updated QA status to True for weight entry: {weight_entry.weight_entry_id}")
+                
+                # Return created deduction details with admin view
+                response_serializer = AllDeductionsSerializer(deduction)
+                return Response({
+                    "message": "Deduction created successfully by admin",
+                    "deduction": response_serializer.data
+                }, status=status.HTTP_201_CREATED)
+            else:
+                logger.error(f"AdminCreateDeductionSerializer validation failed: {serializer.errors}")
+                return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+                
+        except WeightBridgeEntry.DoesNotExist:
+            return Response(
+                {"detail": "Weight bridge entry not found"},
+                status=status.HTTP_404_NOT_FOUND
+            )
+        except Exception as e:
+            return Response(
+                {"detail": f"Error creating deduction: {str(e)}"},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+
     @action(detail=False, methods=['post'])
     def operator_create(self, request):
         """Create deduction by weight bridge entry ID - operator endpoint."""

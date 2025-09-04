@@ -177,6 +177,7 @@ class WeightBridgeEntry(models.Model):
     
     def save(self, *args, **kwargs):
         """Calculate net_weight, total_amt, delivery_type, and order before saving."""
+        print(f"DEBUG: WeightBridgeEntry save() called for vehicle: {self.vehicle_no}, po_no: {self.po_no}, pk: {self.pk}")
         # Calculate net_weight: gross_weight - tare_weight - (bag_quantity * 0.665)
         bag_weight = Decimal(str(self.bag_quantity)) * Decimal('0.665')
         self.net_weight = self.gross_weight - self.tare_weight - bag_weight
@@ -185,13 +186,20 @@ class WeightBridgeEntry(models.Model):
         po_rate = self.get_po_rate()
         self.total_amt = po_rate * self.bill_weight
         
+        # Check if this is a new entry being created (not an update)
+        is_new_entry = self._state.adding
+        print(f"DEBUG: is_new_entry: {is_new_entry}, pk: {self.pk}")
+        
         # Calculate order if PO number is provided and this is a new entry
-        if self.po_no and not self.pk:  # Only for new entries (not updates)
+        if self.po_no and is_new_entry:  # Only for new entries (not updates)
             self.order = self.calculate_order()
         
-        # Calculate delivery_type if PO number is provided
-        if self.po_no and self.bill_weight and self.bill_weight > 0:
+        # Calculate delivery_type if PO number is provided and this is a new entry (truck-in)
+        bill_weight_decimal = Decimal(str(self.bill_weight)) if self.bill_weight else Decimal('0.00')
+        if self.po_no and bill_weight_decimal > 0 and is_new_entry:  # Only for new entries
+            print(f"DEBUG: About to calculate delivery_type for new entry with PO: {self.po_no}, bill_weight: {bill_weight_decimal}")
             self.delivery_type = self.calculate_delivery_type()
+            print(f"DEBUG: Calculated delivery_type: {self.delivery_type}")
         
         super().save(*args, **kwargs)
         
@@ -238,25 +246,49 @@ class WeightBridgeEntry(models.Model):
             if not po:
                 return 'PARTIAL'
             
-            # Calculate total delivered weight including this entry
-            total_delivered = WeightBridgeEntry.objects.filter(
+            # Calculate total delivered weight from existing entries (excluding current entry if it exists)
+            existing_entries_query = WeightBridgeEntry.objects.filter(
                 po_no=self.po_no,
                 bill_weight__gt=0
-            ).aggregate(
+            )
+            # If this entry already exists (update case), exclude it from the sum
+            if self.pk:
+                existing_entries_query = existing_entries_query.exclude(pk=self.pk)
+            
+            existing_delivered = existing_entries_query.aggregate(
                 total=models.Sum('bill_weight')
             )['total'] or Decimal('0.00')
+            
+            # Add current entry's bill_weight to get total delivered including this entry
+            # Ensure bill_weight is a Decimal for proper comparison
+            current_bill_weight = Decimal(str(self.bill_weight)) if self.bill_weight else Decimal('0.00')
+            total_delivered = existing_delivered + current_bill_weight
             
             # Calculate minimum required weight with fixed variance
             po_quantity = po.total_quantity or Decimal('0.00')
             min_required = po_quantity - Decimal(str(variance_quintals))
             
+            # Debug logging
+            print(f"DEBUG delivery_type calculation for PO {self.po_no}:")
+            print(f"  - PO total_quantity: {po_quantity}")
+            print(f"  - Existing delivered: {existing_delivered}")
+            print(f"  - Current bill_weight: {current_bill_weight}")
+            print(f"  - Total delivered: {total_delivered}")
+            print(f"  - Min required (with {variance_quintals} variance): {min_required}")
+            print(f"  - Condition: {total_delivered} >= {min_required} = {total_delivered >= min_required}")
+            
             # Determine delivery type
             if total_delivered >= min_required:
+                print(f"  - Result: FULL")
                 return 'FULL'
             else:
+                print(f"  - Result: PARTIAL")
                 return 'PARTIAL'
                 
-        except Exception:
+        except Exception as e:
+            print(f"DEBUG: Exception in calculate_delivery_type: {str(e)}")
+            import traceback
+            traceback.print_exc()
             return 'PARTIAL'
     
     def get_po_rate(self):

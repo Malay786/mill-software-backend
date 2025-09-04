@@ -58,48 +58,6 @@ class IsAdminUser(BasePermission):
         return bool(request.user and request.user.is_authenticated and request.user.role == 'ADMIN')
 
 
-def calculate_po_status(po_no: str, variance_quintals: float = 5.0) -> str:
-    """
-    Calculate status for a purchase order based on cumulative delivered weight.
-    
-    Args:
-        po_no: Purchase order number
-        variance_quintals: Fixed variance in quintals allowed (default 5 quintals)
-    
-    Returns:
-        'PARTIAL' or 'FULL' based on delivered weight vs required weight
-    """
-    try:
-        # Get the purchase order
-        po = PurchaseOrder.objects.filter(po_no=po_no).first()
-        if not po:
-            logger.warning(f"Purchase order {po_no} not found")
-            return 'PARTIAL'
-        
-        # Calculate total delivered weight from all deliveries (truck in)
-        total_delivered = WeightBridgeEntry.objects.filter(
-            po_no=po_no,
-            bill_weight__gt=0
-        ).aggregate(
-            total=Sum('bill_weight')
-        )['total'] or Decimal('0.00')
-        
-        # Calculate minimum required weight with fixed variance
-        po_quantity = po.total_quantity or Decimal('0.00')
-        min_required = po_quantity - Decimal(str(variance_quintals))
-        
-        logger.info(f"PO {po_no}: Required={po_quantity}, Delivered={total_delivered}, "
-                   f"Min Required={min_required}, Variance={variance_quintals} quintals")
-        
-        # Determine status
-        if total_delivered >= min_required:
-            return 'FULL'
-        else:
-            return 'PARTIAL'
-            
-    except Exception as e:
-        logger.error(f"Error calculating status for PO {po_no}: {str(e)}")
-        return 'PARTIAL'
 
 
 class WeightBridgeEntryViewSet(viewsets.ModelViewSet):
@@ -137,36 +95,61 @@ class WeightBridgeEntryViewSet(viewsets.ModelViewSet):
     
     def create(self, request, *args, **kwargs):
         """Create a new weight bridge entry and update PO status."""
+        # Check if PO is closed before creating entry
+        po_no = request.data.get('po_no')
+        if po_no:
+            try:
+                po = PurchaseOrder.objects.get(po_no=po_no)
+                if po.status == 'CLOSED':
+                    return Response(
+                        {
+                            "error": "PO already closed",
+                            "message": f"Purchase Order {po_no} is already closed and cannot accept new entries."
+                        },
+                        status=status.HTTP_400_BAD_REQUEST
+                    )
+            except PurchaseOrder.DoesNotExist:
+                return Response(
+                    {
+                        "error": "PO not found",
+                        "message": f"Purchase Order {po_no} does not exist."
+                    },
+                    status=status.HTTP_404_NOT_FOUND
+                )
+        
         # Call the parent create method
         response = super().create(request, *args, **kwargs)
         
-        # Update PurchaseOrder status and WeightBridgeEntry delivery_type based on cumulative delivered weight
+        # Update PurchaseOrder status based on delivery_type
         try:
             # Get the created weight entry from the response
             weight_entry_data = response.data
             po_no = weight_entry_data.get('po_no')
+            weight_entry_id = weight_entry_data.get('weight_entry_id')
             
-            if po_no and weight_entry_data.get('bill_weight', 0) > 0:
-                # Calculate status using helper function
-                new_status = calculate_po_status(po_no)
+            bill_weight = weight_entry_data.get('bill_weight', 0)
+            bill_weight_decimal = Decimal(str(bill_weight)) if bill_weight else Decimal('0')
+            if po_no and weight_entry_id and bill_weight_decimal > 0:
+                # Get the created weight entry with its calculated delivery_type
+                weight_entry = WeightBridgeEntry.objects.get(weight_entry_id=weight_entry_id)
                 
-                # Update PO status if it has changed
+                # Update PO status based on the entry's delivery_type
                 po = PurchaseOrder.objects.filter(po_no=po_no).first()
-                if po and po.status != new_status:
-                    po.status = new_status
-                    po.save(update_fields=['status'])
-                    logger.info(f"Updated PO {po_no} status to {new_status} on truck in")
-                
-                # Update the weight bridge entry's delivery_type
-                weight_entry_id = weight_entry_data.get('weight_entry_id')
-                if weight_entry_id:
-                    weight_entry = WeightBridgeEntry.objects.get(weight_entry_id=weight_entry_id)
-                    # The delivery_type should already be calculated in the model's save method
-                    # But let's ensure it's updated if needed
-                    weight_entry.save()  # This will recalculate delivery_type
-                    logger.info(f"Updated weight entry {weight_entry_id} delivery_type to {weight_entry.delivery_type}")
+                if po:
+                    if weight_entry.delivery_type == 'PARTIAL':
+                        if po.status != 'PARTIAL':
+                            po.status = 'PARTIAL'
+                            po.save(update_fields=['status'])
+                            logger.info(f"Updated PO {po_no} status to PARTIAL based on delivery_type")
+                    elif weight_entry.delivery_type == 'FULL':
+                        if po.status != 'FULL':
+                            po.status = 'FULL'
+                            po.save(update_fields=['status'])
+                            logger.info(f"Updated PO {po_no} status to FULL based on delivery_type")
+                    
+                    logger.info(f"Weight entry {weight_entry_id} has delivery_type: {weight_entry.delivery_type}")
         except Exception as e:
-            logger.error(f"Error updating status/delivery_type for PO {po_no}: {str(e)}")
+            logger.error(f"Error updating PO status for {po_no}: {str(e)}")
             # Swallow status computation errors to not block truck in
             pass
         

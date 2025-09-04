@@ -11,10 +11,10 @@ from .models import (
 
 @admin.register(WeightBridgeEntry)
 class WeightBridgeEntryAdmin(admin.ModelAdmin):
-    list_display = ['vehicle_no', 'supplier', 'gross_weight', 'tare_weight', 'net_weight', 'bill_weight', 'qa_status', 'entry_time']
-    list_filter = ['entry_time', 'supplier', 'created_at']
+    list_display = ['vehicle_no', 'supplier', 'gross_weight', 'tare_weight', 'net_weight', 'bill_weight', 'delivery_type', 'order', 'qa_status', 'entry_time']
+    list_filter = ['entry_time', 'supplier', 'delivery_type', 'created_at']
     search_fields = ['vehicle_no', 'supplier__name', 'po_no', 'bill_no']
-    readonly_fields = ['weight_entry_id', 'net_weight', 'created_at', 'updated_at']
+    readonly_fields = ['weight_entry_id', 'net_weight', 'order', 'created_at', 'updated_at']
     date_hierarchy = 'entry_time'
     
     fieldsets = (
@@ -28,7 +28,7 @@ class WeightBridgeEntryAdmin(admin.ModelAdmin):
             'fields': ('bag_quantity', 'rate', 'total_amt')
         }),
         ('Purchase Order & Billing', {
-            'fields': ('po_no', 'bill_no')
+            'fields': ('po_no', 'bill_no', 'delivery_type', 'order')
         }),
         ('Status', {
             'fields': ('truckout', 'qa_status')

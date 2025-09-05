@@ -473,9 +473,27 @@ class OrderItemViewSet(viewsets.ModelViewSet):
                 po_group['total_quantity'] = total_quantity
                 po_group['total_amount'] = total_amount
             
-            # Convert to list and sort by PO date
+            # Convert to list and sort based on ordering parameter
             grouped_data = list(po_groups.values())
-            grouped_data.sort(key=lambda x: x['po_date'], reverse=True)
+            
+            # Get ordering parameter from request (default to newest PO date first)
+            ordering = request.query_params.get('ordering', '-po_date')
+            logger.info(f"🔍 grouped_by_po - Applying ordering: {ordering}")
+            
+            # Apply ordering
+            if ordering == '-created_at':
+                # Sort by the most recent order item creation date within each PO
+                grouped_data.sort(key=lambda x: max(item['created_at'] for item in x['items']), reverse=True)
+            elif ordering == 'created_at':
+                # Sort by the oldest order item creation date within each PO
+                grouped_data.sort(key=lambda x: min(item['created_at'] for item in x['items']), reverse=False)
+            elif ordering == '-po_date':
+                grouped_data.sort(key=lambda x: x['po_date'], reverse=True)
+            elif ordering == 'po_date':
+                grouped_data.sort(key=lambda x: x['po_date'], reverse=False)
+            else:
+                # Default to most recent order item creation date if ordering is not recognized
+                grouped_data.sort(key=lambda x: max(item['created_at'] for item in x['items']), reverse=True)
             
             logger.info(f"🔍 grouped_by_po - Final grouped data count: {len(grouped_data)}")
             

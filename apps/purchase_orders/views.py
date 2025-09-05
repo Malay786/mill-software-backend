@@ -453,7 +453,8 @@ class PurchaseOrderViewSet(viewsets.ModelViewSet):
                     'supplier_name': supplier.name,
                     'license_no': supplier.license_no,
                     'gst_no': supplier.gst_no,
-                    'po_no': po_no
+                    'po_no': po_no,
+                    'status': purchase_order.status
                 }
             })
             

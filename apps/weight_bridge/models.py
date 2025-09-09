@@ -459,6 +459,14 @@ class WeightBridgeDeduction(models.Model):
         help_text="Bill extra amount (auto-calculated: bill_amount - total_amt if > 50, else 0)"
     )
     
+    bank_commission = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        default=Decimal('0.00'),
+        validators=[MinValueValidator(Decimal('0.00'))],
+        help_text="Bank commission deduction amount"
+    )
+    
     # Timestamps
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -504,22 +512,30 @@ class WeightBridgeDeduction(models.Model):
         except Exception:
             labour_factor = Decimal('6.00')
         
-        # Get dalali_factor from broker based on purchase order
+        # Get factors from broker based on purchase order
         try:
             # Get broker from purchase order
             broker = self.get_broker_from_po()
             if broker:
                 dalali_factor = broker.dalali_factor
+                bank_commission_factor = broker.bank_commission_factor
             else:
-                # Fallback to default factor if no broker found
+                # Fallback to default factors if no broker found
                 dalali_factor = Decimal('6.00')
+                bank_commission_factor = Decimal('0.175')
         except Exception:
             dalali_factor = Decimal('6.00')
+            bank_commission_factor = Decimal('0.175')
         
-        # Auto-calculate dalali_amount and labour_amount based on respective factors and bill_weight
+        # Auto-calculate amounts based on respective factors
         bill_weight = self.weight_entry.bill_weight or Decimal('0.00')
+        bill_amount = self.weight_entry.bill_amount or Decimal('0.00')
+        
         self.dalali_amount = dalali_factor * bill_weight
         self.labour_amount = labour_factor * bill_weight
+        
+        # Calculate bank commission - only for wheat products
+        self.bank_commission = self.calculate_bank_commission_amount(bank_commission_factor)
         
         # Auto-calculate bill_extra: bill_amount - total_amt
         self.bill_extra = self.calculate_bill_extra()
@@ -531,7 +547,7 @@ class WeightBridgeDeduction(models.Model):
         self.variation, self.variation_deduction_amount = self.calculate_variation_and_deduction()
         
         # New formula: quality_deduction + bardana_deduction + dalali_amount + bal_sauda + bill_extra + variation_deduction_amount + labour_amount
-        # Note: cd1_percentage_amount is NOT included in total deduction
+        # Note: cd1_percentage_amount and bank_commission are NOT included in total deduction
         total += self.quality_deduction
         total += self.bardana_deduction
         total += self.dalali_amount
@@ -592,8 +608,24 @@ class WeightBridgeDeduction(models.Model):
             return None
     
     def calculate_cd1_amount(self):
-        """Calculate CD1 percentage amount based on broker's CD1 percentage."""
+        """Calculate CD1 percentage amount based on broker's CD1 percentage. Returns 0 for wheat products."""
         try:
+            # Get product name from purchase order -> order items -> product
+            po_no = self.weight_entry.po_no
+            if po_no:
+                from apps.purchase_orders.models import PurchaseOrder
+                try:
+                    po = PurchaseOrder.objects.get(po_no=po_no)
+                    # Get the first order item's product name (assuming single product per PO)
+                    order_item = po.order_items.first()
+                    if order_item and order_item.product:
+                        product_name = order_item.product.name
+                        # Check if product is wheat - if so, return 0
+                        if product_name and 'wheat' in product_name.lower():
+                            return Decimal('0.00')
+                except PurchaseOrder.DoesNotExist:
+                    pass
+            
             # Get broker from purchase order
             broker = self.get_broker_from_po()
             if not broker:
@@ -606,6 +638,44 @@ class WeightBridgeDeduction(models.Model):
             cd1_amount = bill_amount * (broker.cd1_percentage / Decimal('100.00'))
             
             return cd1_amount
+            
+        except Exception:
+            return Decimal('0.00')
+    
+    def calculate_bank_commission_amount(self, bank_commission_factor=None):
+        """Calculate bank commission amount. Only applies to wheat products."""
+        try:
+            # Get product name from purchase order -> order items -> product
+            po_no = self.weight_entry.po_no
+            if po_no:
+                from apps.purchase_orders.models import PurchaseOrder
+                try:
+                    po = PurchaseOrder.objects.get(po_no=po_no)
+                    # Get the first order item's product name (assuming single product per PO)
+                    order_item = po.order_items.first()
+                    if order_item and order_item.product:
+                        product_name = order_item.product.name
+                        # Check if product is NOT wheat - if so, return 0
+                        if product_name and 'wheat' not in product_name.lower():
+                            return Decimal('0.00')
+                except PurchaseOrder.DoesNotExist:
+                    pass
+            
+            # If bank_commission_factor not provided, get it from broker
+            if bank_commission_factor is None:
+                broker = self.get_broker_from_po()
+                if broker:
+                    bank_commission_factor = broker.bank_commission_factor
+                else:
+                    bank_commission_factor = Decimal('0.175')
+            
+            # Get bill amount
+            bill_amount = self.weight_entry.bill_amount or Decimal('0.00')
+            
+            # Calculate bank commission: bank_commission_factor * bill_amount
+            bank_commission = bank_commission_factor * bill_amount
+            
+            return bank_commission
             
         except Exception:
             return Decimal('0.00')

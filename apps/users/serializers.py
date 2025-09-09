@@ -229,7 +229,7 @@ class BrokerSerializer(serializers.ModelSerializer):
         model = Broker
         fields = [
             'broker_id', 'user', 'name', 'cd1_percentage', 'dalali_factor',
-            'created_at', 'updated_at'
+            'bank_commission_factor', 'created_at', 'updated_at'
         ]
         read_only_fields = ['broker_id', 'created_at', 'updated_at']
 
@@ -241,7 +241,7 @@ class BrokerCreateSerializer(serializers.ModelSerializer):
     
     class Meta:
         model = Broker
-        fields = ['name', 'cd1_percentage', 'dalali_factor']
+        fields = ['name', 'cd1_percentage', 'dalali_factor', 'bank_commission_factor']
 
 
 class BrokerUpdateSerializer(serializers.ModelSerializer):
@@ -251,7 +251,7 @@ class BrokerUpdateSerializer(serializers.ModelSerializer):
     
     class Meta:
         model = Broker
-        fields = ['name', 'cd1_percentage', 'dalali_factor']
+        fields = ['name', 'cd1_percentage', 'dalali_factor', 'bank_commission_factor']
 
 
 class BrokerListSerializer(serializers.ModelSerializer):
@@ -263,4 +263,4 @@ class BrokerListSerializer(serializers.ModelSerializer):
     
     class Meta:
         model = Broker
-        fields = ['broker_id', 'name', 'cd1_percentage', 'dalali_factor', 'user_email', 'created_at'] 
+        fields = ['broker_id', 'name', 'cd1_percentage', 'dalali_factor', 'bank_commission_factor', 'user_email', 'created_at'] 

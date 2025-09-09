@@ -88,6 +88,7 @@ class WeightBridgeDeductionSerializer(serializers.ModelSerializer):
             'bardana_deduction',
             'bal_sauda',
             'bill_extra',
+            'bank_commission',
             'total_deduction_amount',
             'created_at',
             'updated_at'
@@ -160,6 +161,7 @@ class DeductionSummarySerializer(serializers.ModelSerializer):
             'bardana_deduction',
             'bal_sauda',
             'bill_extra',
+            'bank_commission',
             'created_at'
         ]
     
@@ -322,6 +324,7 @@ class OperatorDeductionSerializer(serializers.ModelSerializer):
             'bardana_deduction',
             'bal_sauda',
             'bill_extra',
+            'bank_commission',
             'protein_deductions',
             'moisture_deductions',
             'bardana_deductions',
@@ -529,6 +532,7 @@ class AllDeductionsSerializer(serializers.ModelSerializer):
             'bardana_deduction',
             'bal_sauda',
             'bill_extra',
+            'bank_commission',
             'protein_deductions',
             'moisture_deductions',
             'bardana_deductions',
@@ -613,6 +617,7 @@ class WeightBridgeEntryWithDeductionSerializer(serializers.ModelSerializer):
                 'bardana_deduction': float(deduction.bardana_deduction),
                 'bill_extra': float(deduction.bill_extra),
                 'bal_sauda': float(deduction.bal_sauda) if deduction.bal_sauda else 0.0,
+                'bank_commission': float(deduction.bank_commission),
                 'total_deduction_amount': float(deduction.total_deduction_amount),
                 'protein_deductions': ProteinDeductionSerializer(deduction.protein_deductions.all(), many=True).data,
                 'moisture_deductions': MoistureDeductionSerializer(deduction.moisture_deductions.all(), many=True).data,

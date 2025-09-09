@@ -1146,6 +1146,7 @@ class WeightBridgeEntryViewSet(viewsets.ModelViewSet):
                             'bardana_deduction': float(deduction.bardana_deduction),
                             'bal_sauda': float(deduction.bal_sauda),
                             'bill_extra': float(deduction.bill_extra),
+                            'bank_commission': float(deduction.bank_commission),
                             'total_deduction_amount': float(deduction.total_deduction_amount),
                             'created_at': deduction.created_at.isoformat(),
                             'updated_at': deduction.updated_at.isoformat(),

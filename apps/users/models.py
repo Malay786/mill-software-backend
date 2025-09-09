@@ -210,6 +210,14 @@ class Broker(models.Model):
         help_text="Dalali factor for this broker (default: 6.00)"
     )
     
+    bank_commission_factor = models.DecimalField(
+        max_digits=5,
+        decimal_places=3,
+        default=Decimal('0.175'),
+        validators=[MinValueValidator(Decimal('0.00'))],
+        help_text="Bank commission factor for this broker (default: 0.175)"
+    )
+    
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
     
@@ -220,4 +228,4 @@ class Broker(models.Model):
         ordering = ['name']
     
     def __str__(self):
-        return f"{self.name} - CD1: {self.cd1_percentage}%" 
+        return f"{self.name} - CD1: {self.cd1_percentage}% - Bank: {self.bank_commission_factor}" 

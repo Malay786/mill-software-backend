@@ -1063,6 +1063,114 @@ class OCRProcessingViewSet(viewsets.ModelViewSet):
                 'error': f'Manual {document_type.lower()} entry failed: {str(e)}'
             }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
     
+    # ==================== TRUCK IMAGE UPLOAD ENDPOINT ====================
+    
+    @action(detail=False, methods=['post'], url_path='upload/truck-image')
+    def upload_truck_image(self, request):
+        """
+        Upload truck image for a session (no OCR processing, just image storage)
+        """
+        start_time = time.time()
+        
+        # Validate required fields
+        session_id = request.data.get('session_id')
+        if not session_id:
+            return Response({
+                'success': False,
+                'error': 'Session ID is required'
+            }, status=status.HTTP_400_BAD_REQUEST)
+            
+        if 'image' not in request.FILES:
+            return Response({
+                'success': False,
+                'error': 'Truck image file is required'
+            }, status=status.HTTP_400_BAD_REQUEST)
+        
+        image = request.FILES['image']
+        
+        try:
+            # Verify session exists
+            session = get_object_or_404(OCRSession, session_id=session_id)
+            
+            # Update session status
+            session.status = ProcessingStatus.PROCESSING
+            session.save()
+            
+            # Save truck image to storage
+            image_save_result = image_storage_service.save_image(session_id, 'truck', image)
+            
+            if not image_save_result['success']:
+                return Response({
+                    'success': False,
+                    'error': f'Failed to save truck image: {image_save_result["error"]}'
+                }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+            
+            # Store truck image data in database (no OCR data, just image path)
+            truck_image_data = {
+                'image_path': image_save_result['file_path'],
+                'upload_timestamp': timezone.now().isoformat(),
+                'file_size': image.size,
+                'vehicle_number': session.vehicle_number or 'unknown'
+            }
+            
+            success = self.database_service.store_document_data(
+                session_id=session_id,
+                document_type='TRUCK_IMAGE',  # Custom document type for truck images
+                extracted_data=truck_image_data,
+                image_path=image_save_result['file_path'],
+                confidence_score=100  # No OCR, so full confidence in storage
+            )
+            
+            if success:
+                # Update session to completed processing
+                session.status = ProcessingStatus.COMPLETED
+                session.save()
+                
+                # Log the activity
+                processing_time = time.time() - start_time
+                OCRProcessingLog.objects.create(
+                    session_id=session_id,
+                    activity_type='truck_image_upload',
+                    document_type='TRUCK_IMAGE',
+                    status=ProcessingStatus.COMPLETED,
+                    success=True,
+                    processing_time_ms=int(processing_time * 1000)
+                )
+                
+                return Response({
+                    'success': True,
+                    'message': 'Truck image uploaded successfully',
+                    'data': {
+                        'session_id': session_id,
+                        'image_path': image_save_result['file_path'],
+                        'processing_time': round(processing_time, 2),
+                        'file_size': image.size,
+                        'vehicle_number': session.vehicle_number
+                    }
+                }, status=status.HTTP_200_OK)
+            else:
+                return Response({
+                    'success': False,
+                    'error': 'Failed to store truck image data'
+                }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+                
+        except Exception as e:
+            # Log the error
+            OCRProcessingLog.objects.create(
+                session_id=session_id,
+                activity_type='truck_image_upload',
+                document_type='TRUCK_IMAGE',
+                status=ProcessingStatus.FAILED,
+                success=False,
+                error_message=str(e),
+                processing_time_ms=int((time.time() - start_time) * 1000)
+            )
+            
+            return Response({
+                'success': False,
+                'error': f'Truck image upload failed: {str(e)}'
+            }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+    
     def _build_extracted_data_for_document_type(self, validation_data, document_type):
         """
         Build extracted data structure based on document type

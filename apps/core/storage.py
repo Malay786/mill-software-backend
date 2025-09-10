@@ -59,7 +59,7 @@ class ImageStorageService:
         
         Args:
             session_id: OCR session ID
-            doc_type: Document type (bill, 9r, gatepass, anugya)
+            doc_type: Document type (bill, 9r, gatepass, anugya, truck)
             image_file: Uploaded file object
             
         Returns:
@@ -67,7 +67,7 @@ class ImageStorageService:
         """
         try:
             # Validate document type
-            valid_types = ['bill', '9r', 'gatepass', 'anugya']
+            valid_types = ['bill', '9r', 'gatepass', 'anugya', 'truck']
             if doc_type not in valid_types:
                 return {
                     'success': False,
@@ -697,6 +697,8 @@ class ImageStorageService:
             return '9-HOUR FORM'
         elif doc_type == 'bill':
             return 'BILL'
+        elif doc_type == 'truck' or doc_type == 'TRUCK_IMAGE':
+            return 'TRUCK IMAGE'
         else:
             return doc_type.upper()
     

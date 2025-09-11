@@ -556,7 +556,8 @@ class OCRProcessingViewSet(viewsets.ModelViewSet):
                         'message': f'{document_type} document processed successfully',
                         'data': {
                             'session_id': session_id,
-                            'document_type': document_type,
+                            'document_type': processing_result['data'].get('document_type', ''),  # OCR detected type
+                            'expected_document_type': document_type,  # What we expected based on the endpoint
                             'status': ProcessingStatus.COMPLETED,
                             'confidence_score': processing_result['confidence_score'],
                             'extracted_data': processing_result['data'],

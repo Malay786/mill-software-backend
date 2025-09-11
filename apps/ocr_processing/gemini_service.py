@@ -130,6 +130,7 @@ You are an advanced OCR + structured data extraction assistant. Your role is to 
 
 ```json
 {
+  "document_type": "",
   "supplier_name": "",
   "receiver_name": "",
   "bill_no": "",
@@ -201,6 +202,33 @@ You are an advanced OCR + structured data extraction assistant. Your role is to 
 - Extract the complete number including all parts (e.g., "90510893(76)/9/01696" not just "01696")
 - If you see partial matches, extract what you can see clearly
 - These numbers are often in small print or corners of the document
+
+### DOCUMENT TYPE IDENTIFICATION (CRITICAL - CHECK ALL TYPES)
+Analyze the document and identify which type it is from the following options:
+
+1. **Bill/Bill of Supply**:
+   - Look for: "Bill", "Invoice", "बिल", "Bill of Supply"
+   - If found → document_type: "Bill" (or "Bill of Supply" if specifically mentioned)
+
+2. **9R Document (Prapatra-9)**:
+   - Look for: "प्रपत्र-9", "प्रपत्र 9", "Prapatra-9", "Prapatra 9", "9R", "9 आर", "प्रपत्र९"
+   - If found → document_type: "9R"
+
+3. **Gate Pass**:
+   - Look for: "गेट पास", "गेटपास", "Gate Pass", "Gatepass", "गेट-पास"
+   - If found → document_type: "Gate Pass"
+
+4. **Anugya Patra**:
+   - Look for: "अनुज्ञा पत्र", "अनुज्ञा-पत्र", "अनुज्ञापत्र", "Anugya Patra", "Anugya-Patra"
+   - If found → document_type: "Anugya Patra"
+
+**IMPORTANT**: 
+- Always return the document_type in ENGLISH only (use the values shown after →)
+- Check the entire document header/title area carefully
+- If document matches multiple types, choose the most prominent one
+- Return empty string if no type can be identified
+
+Return the document_type field in your JSON response.
         """
         
         return self._process_image_with_prompt(image_file, prompt)
@@ -303,6 +331,7 @@ You are an advanced OCR and information extraction assistant. Your role is to re
 
 ```json
 {
+  "document_type": "",
   "supplier_name": "",
   "receiver_name": "",
   "product_name": "",
@@ -340,6 +369,33 @@ You are an advanced OCR and information extraction assistant. Your role is to re
 * Look for patterns: numbers + (numbers) + /9/ or 9 + more numbers.
 * Extract full string if possible.
 * If partially visible, extract what can be seen clearly.
+
+### DOCUMENT TYPE IDENTIFICATION (CRITICAL - CHECK ALL TYPES)
+Analyze the document and identify which type it is from the following options:
+
+1. **Bill/Bill of Supply**:
+   - Look for: "Bill", "Invoice", "बिल", "Bill of Supply"
+   - If found → document_type: "Bill" (or "Bill of Supply" if specifically mentioned)
+
+2. **9R Document (Prapatra-9)**:
+   - Look for: "प्रपत्र-9", "प्रपत्र 9", "Prapatra-9", "Prapatra 9", "9R", "9 आर", "प्रपत्र९"
+   - If found → document_type: "9R"
+
+3. **Gate Pass**:
+   - Look for: "गेट पास", "गेटपास", "Gate Pass", "Gatepass", "गेट-पास"
+   - If found → document_type: "Gate Pass"
+
+4. **Anugya Patra**:
+   - Look for: "अनुज्ञा पत्र", "अनुज्ञा-पत्र", "अनुज्ञापत्र", "Anugya Patra", "Anugya-Patra"
+   - If found → document_type: "Anugya Patra"
+
+**IMPORTANT**: 
+- Always return the document_type in ENGLISH only (use the values shown after →)
+- Check the entire document header/title area carefully
+- If document matches multiple types, choose the most prominent one
+- Return empty string if no type can be identified
+
+Return the document_type field in your JSON response.
         """
         
         return self._process_image_with_prompt(image_file, prompt)
@@ -421,6 +477,7 @@ Provide an overall confidence score (integer from 0-100) for the extraction base
 
 ```json
 {
+    "document_type": "",
     "supplier_name": "",
     "receiver_name": "",
     "product_name": "",
@@ -465,6 +522,33 @@ Provide an overall confidence score (integer from 0-100) for the extraction base
 - Gate pass numbers typically follow a pattern like: 90510893(76)/GP/01696. The / after the parentheses may sometimes be missing.
 - Look for a pattern of: numbers + (numbers) + /GP/ (or GP) + numbers.
 - Extract the complete number including all parts, not just the final sequence.
+
+### DOCUMENT TYPE IDENTIFICATION (CRITICAL - CHECK ALL TYPES)
+Analyze the document and identify which type it is from the following options:
+
+1. **Bill/Bill of Supply**:
+   - Look for: "Bill", "Invoice", "बिल", "Bill of Supply"
+   - If found → document_type: "Bill" (or "Bill of Supply" if specifically mentioned)
+
+2. **9R Document (Prapatra-9)**:
+   - Look for: "प्रपत्र-9", "प्रपत्र 9", "Prapatra-9", "Prapatra 9", "9R", "9 आर", "प्रपत्र९"
+   - If found → document_type: "9R"
+
+3. **Gate Pass**:
+   - Look for: "गेट पास", "गेटपास", "Gate Pass", "Gatepass", "गेट-पास"
+   - If found → document_type: "Gate Pass"
+
+4. **Anugya Patra**:
+   - Look for: "अनुज्ञा पत्र", "अनुज्ञा-पत्र", "अनुज्ञापत्र", "Anugya Patra", "Anugya-Patra"
+   - If found → document_type: "Anugya Patra"
+
+**IMPORTANT**: 
+- Always return the document_type in ENGLISH only (use the values shown after →)
+- Check the entire document header/title area carefully
+- If document matches multiple types, choose the most prominent one
+- Return empty string if no type can be identified
+
+Return the document_type field in your JSON response.
         """
         
         return self._process_image_with_prompt(image_file, prompt)
@@ -563,6 +647,7 @@ Adhere strictly to the requested data types and formats. All text fields must be
 
 ```json
 {
+    "document_type": "",
     "supplier_name": "",
     "receiver_name": "",
     "anugya_patra_no": "",
@@ -607,6 +692,33 @@ Adhere strictly to the requested data types and formats. All text fields must be
 - If you see partial matches, extract what you can see clearly
 - These numbers are often in small print or corners of the document
 - anugya_patra_no. is the long numeric code located immediately after the Hindi label 'अनुज्ञा-पत्र क्रमांक'
+
+### DOCUMENT TYPE IDENTIFICATION (CRITICAL - CHECK ALL TYPES)
+Analyze the document and identify which type it is from the following options:
+
+1. **Bill/Bill of Supply**:
+   - Look for: "Bill", "Invoice", "बिल", "Bill of Supply"
+   - If found → document_type: "Bill" (or "Bill of Supply" if specifically mentioned)
+
+2. **9R Document (Prapatra-9)**:
+   - Look for: "प्रपत्र-9", "प्रपत्र 9", "Prapatra-9", "Prapatra 9", "9R", "9 आर", "प्रपत्र९"
+   - If found → document_type: "9R"
+
+3. **Gate Pass**:
+   - Look for: "गेट पास", "गेटपास", "Gate Pass", "Gatepass", "गेट-पास"
+   - If found → document_type: "Gate Pass"
+
+4. **Anugya Patra**:
+   - Look for: "अनुज्ञा पत्र", "अनुज्ञा-पत्र", "अनुज्ञापत्र", "Anugya Patra", "Anugya-Patra"
+   - If found → document_type: "Anugya Patra"
+
+**IMPORTANT**: 
+- Always return the document_type in ENGLISH only (use the values shown after →)
+- Check the entire document header/title area carefully
+- If document matches multiple types, choose the most prominent one
+- Return empty string if no type can be identified
+
+Return the document_type field in your JSON response.
         """
         
         return self._process_image_with_prompt(image_file, prompt)

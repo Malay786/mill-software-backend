@@ -293,10 +293,9 @@ class OCRProcessingViewSet(viewsets.ModelViewSet):
             # First, delete all session images from S3/local storage
             try:
                 image_storage_service._delete_session_images(session_id)
-                print(f"Successfully deleted images for session {session_id}")
             except Exception as img_error:
-                print(f"Warning: Failed to delete images for session {session_id}: {img_error}")
                 # Continue with session deletion even if image deletion fails
+                pass
             
             # Delete from database service (Redis replacement)
             success = self.database_service.delete_session(session_id)
@@ -345,9 +344,8 @@ class OCRProcessingViewSet(viewsets.ModelViewSet):
                     # Delete all session images from S3/local storage
                     try:
                         image_storage_service._delete_session_images(session_id)
-                        print(f"Successfully deleted images for session {session_id}")
                     except Exception as img_error:
-                        print(f"Warning: Failed to delete images for session {session_id}: {img_error}")
+                        pass
                     
                     # Delete from database service
                     self.database_service.delete_session(session_id)
@@ -394,7 +392,6 @@ class OCRProcessingViewSet(viewsets.ModelViewSet):
                 OCRSession.objects.get(session_id=session_id)
                 return session_id
             except OCRSession.DoesNotExist:
-                print(f"🔍 Backend - Session {session_id} doesn't exist but is valid UUID format")
                 return session_id
             
         # If it's a temp session ID, convert to proper UUID and create session
@@ -402,12 +399,10 @@ class OCRProcessingViewSet(viewsets.ModelViewSet):
             # Check if we already have a mapping for this temp ID
             if session_id in self._session_id_cache:
                 cached_uuid = self._session_id_cache[session_id]
-                print(f"🔍 Backend - Using cached UUID {cached_uuid} for temp session {session_id}")
                 return cached_uuid
             
             import uuid
             new_session_id = str(uuid.uuid4())
-            print(f"🔍 Backend - Converting temp session {session_id} to UUID {new_session_id}")
             
             # Create the session immediately with the new UUID
             try:
@@ -416,14 +411,12 @@ class OCRProcessingViewSet(viewsets.ModelViewSet):
                     uploaded_by=request.user,
                     status=ProcessingStatus.UPLOADED
                 )
-                print(f"🔍 Backend - Created new session {new_session_id}")
                 
                 # Cache the mapping for consistency in this request flow
                 self._session_id_cache[session_id] = new_session_id
                 
                 return new_session_id
             except Exception as e:
-                print(f"🔍 Backend - Error creating session {new_session_id}: {e}")
                 return session_id
         
         return session_id
@@ -486,11 +479,9 @@ class OCRProcessingViewSet(viewsets.ModelViewSet):
             if existing_doc_data:
                 # This is a reupload - replace the existing image
                 image_save_result = image_storage_service.replace_image(session_id, doc_type, image)
-                print(f"Replacing existing {document_type} image for session {session_id}")
             else:
                 # This is a new upload - save normally
                 image_save_result = image_storage_service.save_image(session_id, doc_type, image)
-                print(f"Saving new {document_type} image for session {session_id}")
             
             if not image_save_result['success']:
                 return Response({
@@ -626,8 +617,6 @@ class OCRProcessingViewSet(viewsets.ModelViewSet):
                 'error': 'Session ID is required'
             }, status=status.HTTP_400_BAD_REQUEST)
         
-        print(f"🔍 Backend _validate_document - session_id: {session_id}, document_type: {document_type}")
-        print(f"🔍 Backend _validate_document - session_id type: {type(session_id)}, length: {len(session_id)}")
         
         try:
             # Parse form data with bracket notation into nested dictionary
@@ -642,16 +631,13 @@ class OCRProcessingViewSet(viewsets.ModelViewSet):
                     # Handle case where validation_data is already a dict
                     validation_data = value
             
-            print(f"🔍 Backend - Parsed validation data: {validation_data}")
             
             # Get document data from database
             doc_data = self.database_service.get_document_data(session_id, document_type)
             
             if not doc_data:
                 # This is likely manual entry - create document data from validation data
-                print(f"🔍 Backend - No existing doc_data, creating from validation_data for manual entry")
                 extracted_data = self._build_extracted_data_for_document_type(validation_data, document_type)
-                print(f"🔍 Backend - Built extracted_data: {extracted_data}")
                 doc_data = {
                     'extracted_data': extracted_data,
                     'image_path': None,  # No image for manual entry
@@ -667,9 +653,7 @@ class OCRProcessingViewSet(viewsets.ModelViewSet):
             # Session should exist at this point (handled by early validation)
             try:
                 session = OCRSession.objects.get(session_id=session_id)
-                print(f"🔍 Backend - Found existing session: {session_id}")
             except OCRSession.DoesNotExist:
-                print(f"🔍 Backend - Session {session_id} not found, creating fallback session")
                 # Fallback session creation (should rarely happen now)
                 session = OCRSession.objects.create(
                     session_id=session_id,
@@ -678,13 +662,6 @@ class OCRProcessingViewSet(viewsets.ModelViewSet):
                 )
             
             # Store updated document data
-            print(f"🔍 Backend - About to store document data:")
-            print(f"    session_id: {session_id}")
-            print(f"    document_type: {document_type}")
-            print(f"    extracted_data keys: {list(doc_data['extracted_data'].keys()) if doc_data.get('extracted_data') else 'None'}")
-            print(f"    image_path: {doc_data.get('image_path')}")
-            print(f"    confidence_score: {doc_data.get('confidence_score', 100)}")
-            
             success = self.database_service.store_document_data(
                 session_id=session_id,
                 document_type=document_type,
@@ -695,7 +672,6 @@ class OCRProcessingViewSet(viewsets.ModelViewSet):
                 is_validated=True
             )
             
-            print(f"🔍 Backend - store_document_data returned: {success}")
             
             if success:
                 # Update session to mark document as uploaded and processed (for manual entries)
@@ -774,7 +750,6 @@ class OCRProcessingViewSet(viewsets.ModelViewSet):
                     # Handle case where extracted_data is already a dict
                     extracted_data = value
             
-            print(f"🔍 Backend - Parsed extracted data: {extracted_data}")
             
             # Store document data in database
             success = self.database_service.store_document_data(
@@ -858,12 +833,10 @@ class OCRProcessingViewSet(viewsets.ModelViewSet):
                 # Use the same session ID conversion logic for consistency
                 session_id = self._ensure_valid_session_id(temp_session_id, request)
                 session = OCRSession.objects.get(session_id=session_id)
-                print(f"🔍 Backend - Manual bill entry using converted session {session_id}")
             else:
                 # Fallback - create new session (shouldn't happen for manual bill entry)
                 session_id = self.database_service.create_ocr_session(vehicle_number, request.user)
                 session = OCRSession.objects.get(session_id=session_id)
-                print(f"🔍 Backend - Manual bill entry created new session {session_id}")
             
             # Update session with extracted vehicle number and determine type
             is_up_vehicle = None
@@ -983,7 +956,6 @@ class OCRProcessingViewSet(viewsets.ModelViewSet):
                 session_id = self._session_id_cache[temp_session_id]
                 session = OCRSession.objects.get(session_id=session_id)
                 vehicle_number = session.vehicle_number or validation_data.get('vehicle_number', '')
-                print(f"🔍 Backend - Using existing session {session_id} for multi-document flow")
             else:
                 # Create new session (first document)
                 vehicle_number = validation_data.get('vehicle_number', '')
@@ -991,7 +963,6 @@ class OCRProcessingViewSet(viewsets.ModelViewSet):
                 
                 # Get the session that was created
                 session = OCRSession.objects.get(session_id=session_id)
-                print(f"🔍 Backend - Created new session {session_id} for first document")
             
             # Update session with extracted vehicle number and determine type
             if vehicle_number:

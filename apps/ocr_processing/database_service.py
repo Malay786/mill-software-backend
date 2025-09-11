@@ -38,9 +38,6 @@ class OCRDatabaseService:
     def create_ocr_session(self, vehicle_number: str, uploaded_by: User) -> str:
         """Create a new OCR processing session"""
         session_id = str(uuid.uuid4())
-        print(f"DEBUG: create_ocr_session - Generated session_id: {session_id}")
-        print(f"DEBUG: create_ocr_session - vehicle_number: {vehicle_number}")
-        print(f"DEBUG: create_ocr_session - uploaded_by: {uploaded_by.user_id}")
         
         session_data = {
             'session_id': session_id,
@@ -64,7 +61,6 @@ class OCRDatabaseService:
                 documents_data={}
             )
         
-        print(f"DEBUG: create_ocr_session - Session stored successfully in database")
         return session_id
     
     def store_document_data(self, session_id: str, document_type: str, 
@@ -75,12 +71,10 @@ class OCRDatabaseService:
                            is_validated: bool = False) -> bool:
         """Store extracted OCR data for a specific document type"""
         try:
-            print(f"DEBUG: Storing document data for session {session_id}, document type: {document_type}")
             with transaction.atomic():
                 try:
                     session = OCRSession.objects.select_for_update().get(session_id=session_id)
                 except OCRSession.DoesNotExist:
-                    print(f"DEBUG: Session {session_id} doesn't exist, this should be handled at the view level")
                     return False
                 
                 document_data = {
@@ -101,7 +95,6 @@ class OCRDatabaseService:
                 documents_data = session.documents_data or {}
                 documents_data[document_type] = document_data
                 session.documents_data = documents_data
-                print(f"DEBUG: Stored document {document_type} in session. All documents: {list(documents_data.keys())}")
                 
                 # Update session_data documents info - need to create new dict for JSONField to detect change
                 session_data = session.session_data or {}
@@ -117,27 +110,20 @@ class OCRDatabaseService:
                 
                 # Verify the save worked
                 session.refresh_from_db()
-                print(f"DEBUG: After save, documents_data contains: {list(session.documents_data.keys()) if session.documents_data else 'None'}")
             
             return True
         except Exception as e:
-            print(f"Error storing document data for session {session_id}: {str(e)}")
-            print(f"Exception type: {type(e).__name__}")
             import traceback
-            print(f"Traceback: {traceback.format_exc()}")
             return False
     
     def get_session_data(self, session_id: str) -> Optional[Dict[str, Any]]:
         """Get complete session data"""
         try:
-            print(f"DEBUG: get_session_data called with session_id: {session_id}")
             
             session = OCRSession.objects.filter(session_id=session_id).first()
             if not session:
-                print(f"DEBUG: No session found with id: {session_id}")
                 return None
             
-            print(f"DEBUG: Session found in database")
             
             # Build session data from database
             session_data = session.session_data or {}
@@ -162,62 +148,47 @@ class OCRDatabaseService:
             # Get required documents based on vehicle type
             if is_up_vehicle:
                 required_documents = [DocumentType.BILL, DocumentType.NINE_HOUR, DocumentType.GATE_PASS]
-                print(f"DEBUG: UP vehicle - required documents: {required_documents}")
             else:
                 required_documents = [DocumentType.BILL, DocumentType.ANUYOG_PATRA]
-                print(f"DEBUG: Non-UP vehicle - required documents: {required_documents}")
             
             # Get document data for required documents only
             documents = {}
             if session.documents_data:
                 for doc_type in required_documents:
                     if doc_type in session.documents_data:
-                        print(f"DEBUG: Found document data for {doc_type}")
                         documents[doc_type] = session.documents_data[doc_type]
                     else:
-                        print(f"DEBUG: No document data found for {doc_type}")
             
-            print(f"DEBUG: Found documents: {list(documents.keys())}")
             session_data['documents_data'] = documents
             
             # Get validation results if available
             if session.validation_results:
-                print(f"DEBUG: Found validation data")
                 session_data['validation_results'] = session.validation_results
             else:
-                print(f"DEBUG: No validation data found")
             
             # Add weight bridge data if available
             if session.weight_bridge_data:
                 session_data['weight_bridge_data'] = session.weight_bridge_data
                 session_data['weight_bridge_ready'] = session.weight_bridge_ready
             
-            print(f"DEBUG: Final session data keys: {list(session_data.keys())}")
             return session_data
             
         except Exception as e:
-            print(f"DEBUG: Error in get_session_data: {e}")
             return None
     
     def get_document_data(self, session_id: str, document_type: str) -> Optional[Dict[str, Any]]:
         """Get data for a specific document type"""
         try:
-            print(f"DEBUG: Getting document data for session {session_id}, document type: {document_type}")
             session = OCRSession.objects.filter(session_id=session_id).first()
             if session:
-                print(f"DEBUG: Session found. Documents data exists: {session.documents_data is not None}")
                 if session.documents_data:
-                    print(f"DEBUG: Available documents: {list(session.documents_data.keys())}")
                     doc_data = session.documents_data.get(document_type)
                     if doc_data:
-                        print(f"DEBUG: Document {document_type} found")
                         return doc_data
                     else:
-                        print(f"DEBUG: Document {document_type} NOT found in available documents")
                 
                 # Check if document was processed but data not stored (legacy sessions)
                 if document_type in session.documents_processed:
-                    print(f"DEBUG: Document {document_type} was processed but data not stored. Creating placeholder data.")
                     # Return placeholder data structure for legacy sessions
                     return {
                         'document_type': document_type,
@@ -227,10 +198,8 @@ class OCRDatabaseService:
                         'message': 'Document was processed in legacy system. Please re-upload document to get validation data.'
                     }
             else:
-                print(f"DEBUG: Session not found")
             return None
         except Exception as e:
-            print(f"Error getting document data: {e}")
             return None
     
     def update_session_status(self, session_id: str, status: str) -> bool:
@@ -249,7 +218,6 @@ class OCRDatabaseService:
                 session.save()
                 return True
         except Exception as e:
-            print(f"Error updating session status: {e}")
             return False
     
     def store_validation_results(self, session_id: str, validation_data: Dict[str, Any]) -> bool:
@@ -279,7 +247,6 @@ class OCRDatabaseService:
                 session.save()
                 return True
         except Exception as e:
-            print(f"Error storing validation results: {e}")
             return False
     
     # Weight bridge methods removed - now handled by frontend and weight bridge API directly
@@ -298,7 +265,6 @@ class OCRDatabaseService:
                     'uploaded_by': str(session.uploaded_by.user_id)
                 })
         except Exception as e:
-            print(f"Error getting sessions by vehicle: {e}")
         return sessions
     
     def delete_session(self, session_id: str) -> bool:
@@ -307,7 +273,6 @@ class OCRDatabaseService:
             OCRSession.objects.filter(session_id=session_id).delete()
             return True
         except Exception as e:
-            print(f"Error deleting session: {e}")
             return False
     
     def cleanup_expired_sessions(self, hours: int = 24) -> int:
@@ -321,7 +286,6 @@ class OCRDatabaseService:
             ).delete()
             return deleted_count
         except Exception as e:
-            print(f"Error cleaning up sessions: {e}")
             return 0
     
     def get_session_count(self) -> int:
@@ -337,7 +301,6 @@ class OCRDatabaseService:
                 ]
             ).count()
         except Exception as e:
-            print(f"Error getting session count: {e}")
             return 0 
 
     def update_session_vehicle_number(self, session_id: str, vehicle_number: str) -> bool:
@@ -369,11 +332,9 @@ class OCRDatabaseService:
                 
                 session.save()
                 
-                print(f"🔍 Backend - Updated session with vehicle info: {vehicle_number}, is_up_vehicle: {is_up_vehicle}")
                 
                 return True
         except Exception as e:
-            print(f"Error updating session vehicle number: {e}")
             return False
     
     def _is_up_vehicle(self, vehicle_number: str) -> bool:

@@ -18,34 +18,27 @@ class OCRValidationService:
     def validate_session(self, session_id: str, validated_by: User) -> Dict[str, Any]:
         """Validate a complete OCR session and prepare for weight bridge"""
         try:
-            print(f"DEBUG: Starting validation for session {session_id}")
             
             # Get session data
             session_data = self.database_service.get_session_data(session_id)
             if not session_data:
-                print(f"DEBUG: Session data not found for {session_id}")
                 return {
                     'success': False,
                     'error': 'Session not found'
                 }
             
-            print(f"DEBUG: Session data retrieved, vehicle: {session_data.get('vehicle_number')}")
             
             # Check if all required documents are present
             validation_result = self._validate_required_documents(session_data)
             if not validation_result['success']:
-                print(f"DEBUG: Required documents validation failed: {validation_result['error']}")
                 return validation_result
             
-            print(f"DEBUG: Required documents validation passed")
             
             # Extract and validate data from documents
             extracted_data = self._extract_and_validate_data(session_data)
             if not extracted_data['success']:
-                print(f"DEBUG: Data extraction failed: {extracted_data['error']}")
                 return extracted_data
             
-            print(f"DEBUG: Data extraction passed")
             
             # Prepare weight bridge data
             weight_bridge_data = self._prepare_weight_bridge_data(
@@ -67,9 +60,7 @@ class OCRValidationService:
             self.database_service.store_validation_results(session_id, validation_results)
             
             # Mark as ready for weight bridge
-            print(f"DEBUG: Marking session {session_id} as ready for weight bridge")
             success = self.database_service.mark_ready_for_weight_bridge(session_id, weight_bridge_data)
-            print(f"DEBUG: mark_ready_for_weight_bridge result: {success}")
             
             return {
                 'success': True,

@@ -157,14 +157,12 @@ class OCRDatabaseService:
                 for doc_type in required_documents:
                     if doc_type in session.documents_data:
                         documents[doc_type] = session.documents_data[doc_type]
-                    else:
             
             session_data['documents_data'] = documents
             
             # Get validation results if available
             if session.validation_results:
                 session_data['validation_results'] = session.validation_results
-            else:
             
             # Add weight bridge data if available
             if session.weight_bridge_data:
@@ -185,7 +183,6 @@ class OCRDatabaseService:
                     doc_data = session.documents_data.get(document_type)
                     if doc_data:
                         return doc_data
-                    else:
                 
                 # Check if document was processed but data not stored (legacy sessions)
                 if document_type in session.documents_processed:
@@ -197,7 +194,7 @@ class OCRDatabaseService:
                         'legacy_session': True,
                         'message': 'Document was processed in legacy system. Please re-upload document to get validation data.'
                     }
-            else:
+            
             return None
         except Exception as e:
             return None
@@ -265,6 +262,7 @@ class OCRDatabaseService:
                     'uploaded_by': str(session.uploaded_by.user_id)
                 })
         except Exception as e:
+            pass
         return sessions
     
     def delete_session(self, session_id: str) -> bool:

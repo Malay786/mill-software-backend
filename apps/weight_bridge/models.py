@@ -311,6 +311,7 @@ class WeightBridgeEntry(models.Model):
                 po.update_left_quantity()
         except Exception as e:
             # Log the error but don't prevent the weight bridge entry from being saved
+            pass
     
     def delete(self, *args, **kwargs):
         """Update PO left_quantity before deleting weight bridge entry."""
@@ -325,6 +326,7 @@ class WeightBridgeEntry(models.Model):
                 if po:
                     po.update_left_quantity()
             except Exception as e:
+                pass
     
     def __str__(self):
         return f"Vehicle {self.vehicle_no} - {self.supplier.name} ({self.entry_time.strftime('%Y-%m-%d %H:%M')})"

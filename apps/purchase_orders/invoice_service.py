@@ -85,10 +85,10 @@ class PurchaseOrderInvoiceGenerator:
         doc = SimpleDocTemplate(
             buffer,
             pagesize=A4,
-            rightMargin=72,
-            leftMargin=72,
-            topMargin=72,
-            bottomMargin=72
+            rightMargin=50,
+            leftMargin=50,
+            topMargin=50,
+            bottomMargin=50
         )
         
         # Build the PDF content
@@ -139,7 +139,7 @@ class PurchaseOrderInvoiceGenerator:
         elements.append(Paragraph("Agra Roller Unit of Raj Narain Pratap Narain Rolling Enterprises Private Limited", self.title_style))
 
         # Company subtitle
-        elements.append(Paragraph("Purchase Order Invoice", self.subtitle_style))
+        elements.append(Paragraph("Purchase Order", self.subtitle_style))
 
         # Company address and details
         company_address = [
@@ -185,7 +185,7 @@ class PurchaseOrderInvoiceGenerator:
         party_data = [
             ['SUPPLIER DETAILS', 'COMPANY DETAILS'],
             ['', ''],
-            [f"Name: {supplier.name}", "Name: AGRAROLLER FLOUR MILLS"],
+            [f"Name: {supplier.name}", "Name: AGRA ROLLER FLOUR MILLS"],
             [f"License No: {supplier.license_no}", "Address: Mathura Road Artoni Agra 282007"],
             [f"Phone: {supplier.phone or 'N/A'}", "Phone: -"],
             [f"GST No: {supplier.gst_no or 'N/A'}", "Email: agraroller@gmail.com"],
@@ -194,7 +194,7 @@ class PurchaseOrderInvoiceGenerator:
         ]
         
         # Create table
-        party_table = Table(party_data, colWidths=[4*inch, 4*inch])
+        party_table = Table(party_data, colWidths=[3.5*inch, 3.5*inch])
         party_table.setStyle(TableStyle([
             ('ALIGN', (0, 0), (-1, -1), 'LEFT'),
             ('VALIGN', (0, 0), (-1, -1), 'TOP'),
@@ -229,7 +229,7 @@ class PurchaseOrderInvoiceGenerator:
         ]
         
         # Create table
-        summary_table = Table(summary_data, colWidths=[2*inch, 6*inch])
+        summary_table = Table(summary_data, colWidths=[1.8*inch, 5*inch])
         summary_table.setStyle(TableStyle([
             ('ALIGN', (0, 0), (0, -1), 'LEFT'),
             ('ALIGN', (1, 0), (1, -1), 'LEFT'),
@@ -277,7 +277,7 @@ class PurchaseOrderInvoiceGenerator:
             table_data.append(row)
         
         # Create table
-        items_table = Table(table_data, colWidths=[0.5*inch, 3*inch, 1.5*inch, 1.5*inch, 1.5*inch])
+        items_table = Table(table_data, colWidths=[0.4*inch, 2.8*inch, 1.3*inch, 1.3*inch, 1.3*inch])
         items_table.setStyle(TableStyle([
             ('ALIGN', (0, 0), (-1, -1), 'CENTER'),
             ('ALIGN', (1, 0), (1, -1), 'LEFT'),  # Product name left aligned
@@ -317,7 +317,7 @@ class PurchaseOrderInvoiceGenerator:
         ]
         
         # Create table
-        totals_table = Table(totals_data, colWidths=[4*inch, 2*inch])
+        totals_table = Table(totals_data, colWidths=[3.5*inch, 2*inch])
         totals_table.setStyle(TableStyle([
             ('ALIGN', (0, 0), (0, -1), 'LEFT'),
             ('ALIGN', (1, 0), (1, -1), 'RIGHT'),

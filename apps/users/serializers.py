@@ -248,10 +248,24 @@ class BrokerUpdateSerializer(serializers.ModelSerializer):
     """
     Serializer for updating Broker records.
     """
-    
+
     class Meta:
         model = Broker
         fields = ['name', 'cd1_percentage', 'dalali_factor', 'bank_commission_factor']
+
+    def update(self, instance, validated_data):
+        """
+        Update broker instance and sync name with associated user.
+        """
+        # Check if name is being updated
+        if 'name' in validated_data:
+            new_name = validated_data['name']
+            # Update the associated user's name as well
+            instance.user.name = new_name
+            instance.user.save()
+
+        # Update the broker instance
+        return super().update(instance, validated_data)
 
 
 class BrokerListSerializer(serializers.ModelSerializer):

@@ -24,49 +24,49 @@ class PurchaseOrderInvoiceGenerator:
     
     def _setup_custom_styles(self):
         """Setup custom paragraph styles for the invoice."""
-        # Title style
+        # Title style - reduced font size and spacing
         self.title_style = ParagraphStyle(
             'CustomTitle',
             parent=self.styles['Heading1'],
-            fontSize=24,
-            spaceAfter=30,
+            fontSize=18,
+            spaceAfter=15,
             alignment=TA_CENTER,
             textColor=colors.darkblue
         )
-        
-        # Subtitle style
+
+        # Subtitle style - reduced font size and spacing
         self.subtitle_style = ParagraphStyle(
             'CustomSubtitle',
             parent=self.styles['Heading2'],
-            fontSize=16,
-            spaceAfter=20,
+            fontSize=12,
+            spaceAfter=10,
             alignment=TA_CENTER,
             textColor=colors.darkblue
         )
-        
-        # Header style
+
+        # Header style - reduced font size and spacing
         self.header_style = ParagraphStyle(
             'CustomHeader',
             parent=self.styles['Heading3'],
-            fontSize=14,
-            spaceAfter=10,
+            fontSize=11,
+            spaceAfter=6,
             textColor=colors.darkblue
         )
-        
-        # Normal text style
+
+        # Normal text style - reduced font size and spacing
         self.normal_style = ParagraphStyle(
             'CustomNormal',
             parent=self.styles['Normal'],
-            fontSize=10,
-            spaceAfter=6
+            fontSize=9,
+            spaceAfter=3
         )
-        
-        # Bold text style
+
+        # Bold text style - reduced font size and spacing
         self.bold_style = ParagraphStyle(
             'CustomBold',
             parent=self.styles['Normal'],
-            fontSize=10,
-            spaceAfter=6,
+            fontSize=9,
+            spaceAfter=3,
             fontName='Helvetica-Bold'
         )
     
@@ -96,30 +96,26 @@ class PurchaseOrderInvoiceGenerator:
         
         # Add company header
         story.extend(self._create_company_header())
-        story.append(Spacer(1, 20))
-        
+        story.append(Spacer(1, 6))
+
         # Add invoice title
         story.extend(self._create_invoice_title(purchase_order))
-        story.append(Spacer(1, 20))
-        
+        story.append(Spacer(1, 6))
+
         # Add supplier and company details
         story.extend(self._create_parties_section(purchase_order))
-        story.append(Spacer(1, 20))
-        
+        story.append(Spacer(1, 6))
+
         # Add order details
         story.extend(self._create_order_details(purchase_order))
-        story.append(Spacer(1, 20))
-        
+        story.append(Spacer(1, 6))
+
         # Add items table
         story.extend(self._create_items_table(purchase_order))
-        story.append(Spacer(1, 20))
-        
+        story.append(Spacer(1, 6))
+
         # Add totals section
         story.extend(self._create_totals_section(purchase_order))
-        story.append(Spacer(1, 30))
-        
-        # Add terms and conditions
-        story.extend(self._create_terms_section())
         
         # Build the PDF
         doc.build(story)
@@ -138,23 +134,23 @@ class PurchaseOrderInvoiceGenerator:
     def _create_company_header(self):
         """Create the company header section."""
         elements = []
-        
+
         # Company name
-        elements.append(Paragraph("AGRA ROLLERS", self.title_style))
-        
+        elements.append(Paragraph("Agra Roller Unit of Raj Narain Pratap Narain Rolling Enterprises Private Limited", self.title_style))
+
         # Company subtitle
         elements.append(Paragraph("Purchase Order Invoice", self.subtitle_style))
-        
-        # Company address (you can customize this)
+
+        # Company address and details
         company_address = [
-            "123 Industrial Area, Agra, Uttar Pradesh",
-            "Phone: +91-562-1234567 | Email: info@agrarollers.com",
-            "GST No: 09AABCA1234A1Z5 | PAN: AABCA1234A"
+            "Mathura Road Artoni Agra 282007",
+            "Email: agraroller@gmail.com",
+            "GST No: 09AABCR2102C123 | PAN: AABCR2102C"
         ]
-        
+
         for line in company_address:
             elements.append(Paragraph(line, self.normal_style))
-        
+
         return elements
     
     def _create_invoice_title(self, purchase_order):
@@ -173,8 +169,6 @@ class PurchaseOrderInvoiceGenerator:
             delivery_date = purchase_order.delivery_date.strftime("%B %d, %Y")
             elements.append(Paragraph(f"Delivery Date: {delivery_date}", self.normal_style))
         
-        elements.append(Paragraph(f"Status: {purchase_order.status}", self.normal_style))
-        
         return elements
     
     def _create_parties_section(self, purchase_order):
@@ -183,7 +177,7 @@ class PurchaseOrderInvoiceGenerator:
         
         # Section header
         elements.append(Paragraph("PARTY DETAILS", self.header_style))
-        elements.append(Spacer(1, 10))
+        elements.append(Spacer(1, 3))
         
         # Create a table for party details
         supplier = purchase_order.supplier
@@ -191,13 +185,12 @@ class PurchaseOrderInvoiceGenerator:
         party_data = [
             ['SUPPLIER DETAILS', 'COMPANY DETAILS'],
             ['', ''],
-            [f"Name: {supplier.name}", "Name: AGRA ROLLERS"],
-            [f"License No: {supplier.license_no}", "Address: 123 Industrial Area"],
-            [f"GST No: {supplier.gst_no or 'N/A'}", "Agra, Uttar Pradesh"],
-            [f"Phone: {supplier.phone or 'N/A'}", "Phone: +91-562-1234567"],
-            [f"Address: {supplier.address or 'N/A'}", "Email: info@agrarollers.com"],
-            ['', ''],
-            [f"Mandi Samiti: {supplier.mandi_samiti_name or 'N/A'}", "GST No: 09AABCA1234A1Z5"]
+            [f"Name: {supplier.name}", "Name: AGRAROLLER FLOUR MILLS"],
+            [f"License No: {supplier.license_no}", "Address: Mathura Road Artoni Agra 282007"],
+            [f"Phone: {supplier.phone or 'N/A'}", "Phone: -"],
+            [f"GST No: {supplier.gst_no or 'N/A'}", "Email: agraroller@gmail.com"],
+            [f"Address: {supplier.address or 'N/A'}", "GST No: 09AABCR2102C123"],
+            [f"Mandi Samiti: {supplier.mandi_samiti_name or 'N/A'}", "PAN: AABCR2102C"]
         ]
         
         # Create table
@@ -206,8 +199,10 @@ class PurchaseOrderInvoiceGenerator:
             ('ALIGN', (0, 0), (-1, -1), 'LEFT'),
             ('VALIGN', (0, 0), (-1, -1), 'TOP'),
             ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
-            ('FONTSIZE', (0, 0), (-1, 0), 12),
-            ('BOTTOMPADDING', (0, 0), (-1, 0), 12),
+            ('FONTSIZE', (0, 0), (-1, 0), 10),
+            ('FONTSIZE', (0, 1), (-1, -1), 8),
+            ('BOTTOMPADDING', (0, 0), (-1, 0), 6),
+            ('BOTTOMPADDING', (0, 1), (-1, -1), 3),
             ('BACKGROUND', (0, 0), (-1, 0), colors.lightgrey),
             ('GRID', (0, 0), (-1, -1), 1, colors.black),
             ('ROWBACKGROUNDS', (0, 1), (-1, -1), [colors.white, colors.lightgrey]),
@@ -223,7 +218,7 @@ class PurchaseOrderInvoiceGenerator:
         
         # Section header
         elements.append(Paragraph("ORDER SUMMARY", self.header_style))
-        elements.append(Spacer(1, 10))
+        elements.append(Spacer(1, 3))
         
         # Order summary table
         summary_data = [
@@ -240,8 +235,8 @@ class PurchaseOrderInvoiceGenerator:
             ('ALIGN', (1, 0), (1, -1), 'LEFT'),
             ('VALIGN', (0, 0), (-1, -1), 'TOP'),
             ('FONTNAME', (0, 0), (0, -1), 'Helvetica-Bold'),
-            ('FONTSIZE', (0, 0), (-1, -1), 10),
-            ('BOTTOMPADDING', (0, 0), (-1, -1), 6),
+            ('FONTSIZE', (0, 0), (-1, -1), 8),
+            ('BOTTOMPADDING', (0, 0), (-1, -1), 3),
             ('GRID', (0, 0), (-1, -1), 1, colors.black),
             ('BACKGROUND', (0, 0), (0, -1), colors.lightgrey),
         ]))
@@ -256,7 +251,7 @@ class PurchaseOrderInvoiceGenerator:
         
         # Section header
         elements.append(Paragraph("ORDER ITEMS", self.header_style))
-        elements.append(Spacer(1, 10))
+        elements.append(Spacer(1, 3))
         
         # Get order items
         order_items = purchase_order.order_items.all().select_related('product')
@@ -266,7 +261,7 @@ class PurchaseOrderInvoiceGenerator:
             return elements
         
         # Table headers
-        headers = ['S.No', 'Product Name', 'Quantity (quintals)', 'Rate (₹)', 'Total Value (₹)']
+        headers = ['S.No', 'Product Name', 'Quantity (quintals)', 'Rate (Rs.)', 'Total Value (Rs.)']
         
         # Table data
         table_data = [headers]
@@ -288,8 +283,8 @@ class PurchaseOrderInvoiceGenerator:
             ('ALIGN', (1, 0), (1, -1), 'LEFT'),  # Product name left aligned
             ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
             ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
-            ('FONTSIZE', (0, 0), (-1, -1), 9),
-            ('BOTTOMPADDING', (0, 0), (-1, -1), 6),
+            ('FONTSIZE', (0, 0), (-1, -1), 8),
+            ('BOTTOMPADDING', (0, 0), (-1, -1), 3),
             ('BACKGROUND', (0, 0), (-1, 0), colors.darkblue),
             ('TEXTCOLOR', (0, 0), (-1, 0), colors.whitesmoke),
             ('GRID', (0, 0), (-1, -1), 1, colors.black),
@@ -306,7 +301,7 @@ class PurchaseOrderInvoiceGenerator:
         
         # Section header
         elements.append(Paragraph("TOTAL SUMMARY", self.header_style))
-        elements.append(Spacer(1, 10))
+        elements.append(Spacer(1, 3))
         
         # Calculate totals from order items
         order_items = purchase_order.order_items.all()
@@ -316,9 +311,9 @@ class PurchaseOrderInvoiceGenerator:
         # Totals table
         totals_data = [
             ['Total Quantity', f"{total_quantity:,.2f} quintals"],
-            ['Total Amount', f"₹{total_amount:,.2f}"],
+            ['Total Amount', f"Rs.{total_amount:,.2f}"],
             ['', ''],
-            ['GRAND TOTAL', f"₹{total_amount:,.2f}"]
+            ['GRAND TOTAL', f"Rs.{total_amount:,.2f}"]
         ]
         
         # Create table
@@ -328,50 +323,15 @@ class PurchaseOrderInvoiceGenerator:
             ('ALIGN', (1, 0), (1, -1), 'RIGHT'),
             ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
             ('FONTNAME', (0, 0), (-1, -1), 'Helvetica'),
-            ('FONTSIZE', (0, 0), (-1, -1), 12),
-            ('BOTTOMPADDING', (0, 0), (-1, -1), 8),
+            ('FONTSIZE', (0, 0), (-1, -1), 10),
+            ('BOTTOMPADDING', (0, 0), (-1, -1), 3),
             ('GRID', (0, 0), (-1, -2), 1, colors.black),  # No grid for empty row
             ('BACKGROUND', (0, -1), (-1, -1), colors.lightblue),
             ('FONTNAME', (0, -1), (-1, -1), 'Helvetica-Bold'),
-            ('FONTSIZE', (0, -1), (-1, -1), 14),
+            ('FONTSIZE', (0, -1), (-1, -1), 12),
         ]))
         
         elements.append(totals_table)
         
         return elements
     
-    def _create_terms_section(self):
-        """Create the terms and conditions section."""
-        elements = []
-        
-        # Section header
-        elements.append(Paragraph("TERMS AND CONDITIONS", self.header_style))
-        elements.append(Spacer(1, 10))
-        
-        # Terms content
-        terms = [
-            "1. Payment terms: Net 30 days from invoice date",
-            "2. Delivery: As per agreed delivery schedule",
-            "3. Quality: All materials must meet specified quality standards",
-            "4. Returns: Defective materials will be accepted within 7 days",
-            "5. Force Majeure: Neither party shall be liable for delays due to circumstances beyond control",
-            "6. Governing Law: This agreement is governed by the laws of India",
-            "7. Disputes: Any disputes shall be resolved through mutual discussion or arbitration"
-        ]
-        
-        for term in terms:
-            elements.append(Paragraph(term, self.normal_style))
-        
-        elements.append(Spacer(1, 20))
-        
-        # Footer
-        footer_text = "This is a computer generated document and does not require a signature."
-        elements.append(Paragraph(footer_text, ParagraphStyle(
-            'Footer',
-            parent=self.styles['Normal'],
-            fontSize=8,
-            alignment=TA_CENTER,
-            textColor=colors.grey
-        )))
-        
-        return elements

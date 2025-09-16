@@ -168,6 +168,16 @@ You are an advanced OCR + structured data extraction assistant. Your role is to 
 - Weight usually 3–4 digits (e.g., 495, 1250).
 - Validate: value_of_supply ≈ rate × quantity.
 
+## Product Name (product_name) Identification Guidelines
+* Primary Source - Look for the product name in columns or fields labeled "Description," "माल का विवरण" (Details of goods), "कृषि उत्पादन का नाम" (Name of agricultural product), or "Product Name."
+* Avoid Ambiguity - The term for wheat is "गेहूँ" (Gehu). Do not use terms like "गेहूँ किस्म", "गेहूँ की किस्म" (Type of wheat), "गेहूँ कॉमन" (Common wheat), or "gehu kism" as the final product name. These phrases describe the type or quality of wheat, not the product name itself.
+* Extraction - Extract only the core product name, which is "Wheat" or "गेहूँ.", Strictly translate the product name to always English (eg: "गेहूँ" to “Wheat”)
+
+## Bags Count Identification Guidelines
+* Primary Source - Look for the bag count in columns or fields labeled "Bags," "बंडल की संख्या" (number of bundles), or "बोरा भरती" (bag filling). The count is typically a whole number.
+* Avoid Ambiguity - Differentiate the bag count from other numbers like quantity (in quintals) or price. The bag count represents the number of physical bags, not the weight of the contents.
+* Extraction - Extract only the number that clearly represents the count of bags.
+
 ### Additional Guidelines
 - 9R Number format: like 90510893(76)/9/01696. Extract full value.
 - Mandi License: Extract complete string exactly as written.
@@ -354,6 +364,20 @@ You are an advanced OCR and information extraction assistant. Your role is to re
 
 * Look in columns titled "Description", "Nirdirisht Krishi Utpadan Ka Vivran (निर्दिष्ट कृषि उत्पादन का विवरण)", "Krishi Utpadan Ka Naam (कृषि उत्पादन का नाम)", "Maal Ka Vivaran (माल का विवरण)".
 * If both Hindi + English appear → keep only English.
+
+## Product Name (product_name) Identification Guidelines
+* Primary Source - Look for the product name in columns or fields labeled "Description," "माल का विवरण" (Details of goods), "कृषि उत्पादन का नाम" (Name of agricultural product), or "Product Name."
+* Avoid Ambiguity - The term for wheat is "गेहूँ" (Gehu). Do not use terms like "गेहूँ किस्म", "गेहूँ की किस्म" (Type of wheat), "गेहूँ कॉमन" (Common wheat), or "gehu kism" as the final product name. These phrases describe the type or quality of wheat, not the product name itself.
+* Extraction - Extract only the core product name, which is "Wheat" or "गेहूँ.", Strictly translate the product name to always English (eg: "गेहूँ" to “Wheat”)
+
+## Receiver mandi liscence identification:
+
+* Format for the  "receiver_mandi_license"  is as  L/YYYY/N/NNNNNNNN.
+* L/: This is a static prefix.
+* YYYY: A four-digit year, like 2004.
+* N: A single digit, such as 3.
+* NNNNNNNN: An eight-digit number, for example, 83528503.
+* An example of the complete format is  L/2004/3/83528503.
 
 ### WEIGHT AND RATE IDENTIFICATION GUIDELINES
 

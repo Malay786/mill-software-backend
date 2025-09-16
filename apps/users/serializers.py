@@ -110,11 +110,11 @@ class UserUpdateSerializer(serializers.ModelSerializer):
     Serializer for updating existing users.
     Password updates are handled separately.
     """
-    
+
     class Meta:
         model = User
         fields = ['name', 'email', 'phone', 'role', 'is_active']
-    
+
     def validate_email(self, value):
         """
         Validate email uniqueness for updates.
@@ -123,6 +123,25 @@ class UserUpdateSerializer(serializers.ModelSerializer):
         if User.objects.filter(email=value).exclude(user_id=user.user_id).exists():
             raise serializers.ValidationError("A user with this email already exists.")
         return value
+
+    def update(self, instance, validated_data):
+        """
+        Update user instance and sync name with associated broker if exists.
+        """
+        # Check if name is being updated and user is a broker
+        if 'name' in validated_data and instance.role == User.UserRole.BROKER:
+            new_name = validated_data['name']
+            # Update the associated broker's name as well
+            try:
+                broker = Broker.objects.get(user=instance)
+                broker.name = new_name
+                broker.save()
+            except Broker.DoesNotExist:
+                # If broker doesn't exist, just continue with user update
+                pass
+
+        # Update the user instance
+        return super().update(instance, validated_data)
 
 
 class PasswordChangeSerializer(serializers.Serializer):

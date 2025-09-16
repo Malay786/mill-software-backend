@@ -136,7 +136,7 @@ class PurchaseOrderInvoiceGenerator:
         elements = []
 
         # Company name
-        elements.append(Paragraph("Agra Roller Unit of Raj Narain Pratap Narain Rolling Enterprises Private Limited", self.title_style))
+        elements.append(Paragraph("AGRA ROLLER FLOUR MILLS<br/>Unit of Raj Narain Pratap Narain Rolling Enterprises Private Limited", self.title_style))
 
         # Company subtitle
         elements.append(Paragraph("Purchase Order", self.subtitle_style))

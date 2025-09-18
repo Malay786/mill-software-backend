@@ -1041,6 +1041,7 @@ class OCRProcessingViewSet(viewsets.ModelViewSet):
     def upload_truck_image(self, request):
         """
         Upload truck image for a session (no OCR processing, just image storage)
+        Supports multiple images with camera metadata
         """
         start_time = time.time()
         
@@ -1052,13 +1053,16 @@ class OCRProcessingViewSet(viewsets.ModelViewSet):
                 'error': 'Session ID is required'
             }, status=status.HTTP_400_BAD_REQUEST)
             
-        if 'image' not in request.FILES:
+        if 'image' not in request.FILES and 'images' not in request.FILES:
             return Response({
                 'success': False,
-                'error': 'Truck image file is required'
+                'error': 'Truck image file(s) required'
             }, status=status.HTTP_400_BAD_REQUEST)
-        
-        image = request.FILES['image']
+
+        # Support both single and multiple images
+        images = request.FILES.getlist('images') if 'images' in request.FILES else [request.FILES['image']]
+        camera_ids = request.data.getlist('camera_ids', [])
+        camera_labels = request.data.getlist('camera_labels', [])
         
         try:
             # Verify session exists
@@ -1068,29 +1072,53 @@ class OCRProcessingViewSet(viewsets.ModelViewSet):
             session.status = ProcessingStatus.PROCESSING
             session.save()
             
-            # Save truck image to storage
-            image_save_result = image_storage_service.save_image(session_id, 'truck', image)
-            
-            if not image_save_result['success']:
-                return Response({
-                    'success': False,
-                    'error': f'Failed to save truck image: {image_save_result["error"]}'
-                }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
-            
-            # Store truck image data in database (no OCR data, just image path)
+            # Save all truck images to storage
+            saved_images = []
+            all_image_paths = []
+
+            for idx, image in enumerate(images):
+                # Always use 'truck' as document type, but modify the session_id to make filenames unique
+                unique_session_id = f"{session_id}_img{idx+1}"
+                image_save_result = image_storage_service.save_image(unique_session_id, 'truck', image)
+
+                if not image_save_result['success']:
+                    return Response({
+                        'success': False,
+                        'error': f'Failed to save truck image {idx+1}: {image_save_result["error"]}'
+                    }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+                # Prepare image metadata
+                camera_id = camera_ids[idx] if idx < len(camera_ids) else f'camera_{idx+1}'
+                camera_label = camera_labels[idx] if idx < len(camera_labels) else f'Camera {idx+1}'
+
+                image_data = {
+                    'image_path': image_save_result['file_path'],
+                    'camera_id': camera_id,
+                    'camera_label': camera_label,
+                    'upload_timestamp': timezone.now().isoformat(),
+                    'file_size': image.size,
+                    'index': idx + 1
+                }
+
+                saved_images.append(image_data)
+                all_image_paths.append(image_save_result['file_path'])
+
+            # Store all truck images data in database as a single record
             truck_image_data = {
-                'image_path': image_save_result['file_path'],
+                'images': saved_images,
+                'total_images': len(saved_images),
+                'vehicle_number': session.vehicle_number or 'unknown',
                 'upload_timestamp': timezone.now().isoformat(),
-                'file_size': image.size,
-                'vehicle_number': session.vehicle_number or 'unknown'
+                'all_image_paths': all_image_paths  # For easier access
             }
-            
+
+            # Store once with all images data
             success = self.database_service.store_document_data(
                 session_id=session_id,
-                document_type='TRUCK_IMAGE',  # Custom document type for truck images
+                document_type='truck',
                 extracted_data=truck_image_data,
-                image_path=image_save_result['file_path'],
-                confidence_score=100  # No OCR, so full confidence in storage
+                image_path=all_image_paths[0] if all_image_paths else None,  # Store first image path for backward compatibility
+                confidence_score=100
             )
             
             if success:
@@ -1103,7 +1131,7 @@ class OCRProcessingViewSet(viewsets.ModelViewSet):
                 OCRProcessingLog.objects.create(
                     session_id=session_id,
                     activity_type='truck_image_upload',
-                    document_type='TRUCK_IMAGE',
+                    document_type='truck',
                     status=ProcessingStatus.COMPLETED,
                     success=True,
                     processing_time_ms=int(processing_time * 1000)
@@ -1111,12 +1139,12 @@ class OCRProcessingViewSet(viewsets.ModelViewSet):
                 
                 return Response({
                     'success': True,
-                    'message': 'Truck image uploaded successfully',
+                    'message': f'{len(saved_images)} truck image(s) uploaded successfully',
                     'data': {
                         'session_id': session_id,
-                        'image_path': image_save_result['file_path'],
+                        'images': saved_images,
+                        'total_images': len(saved_images),
                         'processing_time': round(processing_time, 2),
-                        'file_size': image.size,
                         'vehicle_number': session.vehicle_number
                     }
                 }, status=status.HTTP_200_OK)
@@ -1131,7 +1159,7 @@ class OCRProcessingViewSet(viewsets.ModelViewSet):
             OCRProcessingLog.objects.create(
                 session_id=session_id,
                 activity_type='truck_image_upload',
-                document_type='TRUCK_IMAGE',
+                document_type='truck',
                 status=ProcessingStatus.FAILED,
                 success=False,
                 error_message=str(e),

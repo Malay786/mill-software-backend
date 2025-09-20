@@ -195,11 +195,11 @@ class Broker(models.Model):
     )
     
     cd1_percentage = models.DecimalField(
-        max_digits=5,
-        decimal_places=2,
+        max_digits=10,
+        decimal_places=6,
         default=Decimal('0.00'),
         validators=[MinValueValidator(Decimal('0.00'))],
-        help_text="CD1 percentage for this broker"
+        help_text="CD1 percentage for this broker (up to 6 decimal places)"
     )
     
     dalali_factor = models.DecimalField(
@@ -211,11 +211,11 @@ class Broker(models.Model):
     )
     
     bank_commission_factor = models.DecimalField(
-        max_digits=5,
-        decimal_places=3,
+        max_digits=10,
+        decimal_places=6,
         default=Decimal('0.175'),
         validators=[MinValueValidator(Decimal('0.00'))],
-        help_text="Bank commission factor for this broker (default: 0.175)"
+        help_text="Bank commission factor for this broker (up to 6 decimal places, default: 0.175)"
     )
     
     created_at = models.DateTimeField(auto_now_add=True)

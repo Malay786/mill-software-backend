@@ -28,8 +28,8 @@ class PurchaseOrderInvoiceGenerator:
         self.title_style = ParagraphStyle(
             'CustomTitle',
             parent=self.styles['Heading1'],
-            fontSize=18,
-            spaceAfter=15,
+            fontSize=14,
+            spaceAfter=10,
             alignment=TA_CENTER,
             textColor=colors.darkblue
         )
@@ -38,8 +38,8 @@ class PurchaseOrderInvoiceGenerator:
         self.subtitle_style = ParagraphStyle(
             'CustomSubtitle',
             parent=self.styles['Heading2'],
-            fontSize=12,
-            spaceAfter=10,
+            fontSize=10,
+            spaceAfter=8,
             alignment=TA_CENTER,
             textColor=colors.darkblue
         )
@@ -135,15 +135,15 @@ class PurchaseOrderInvoiceGenerator:
         """Create the company header section."""
         elements = []
 
-        # Company name
+        # Company name - with unit on next line
         elements.append(Paragraph("AGRA ROLLER FLOUR MILLS<br/>Unit of Raj Narain Pratap Narain Rolling Enterprises Private Limited", self.title_style))
 
         # Company subtitle
         elements.append(Paragraph("Purchase Order", self.subtitle_style))
 
-        # Company address and details
+        # Company address and details - formatted as requested
         company_address = [
-            "Mathura Road Artoni Agra 282007",
+            "Mathura Road Artoni,<br/>Agra - 282007",
             "Email: agraroller@gmail.com",
             "GST No: 09AABCR2102C123 | PAN: AABCR2102C"
         ]
@@ -186,7 +186,7 @@ class PurchaseOrderInvoiceGenerator:
             ['SUPPLIER DETAILS', 'COMPANY DETAILS'],
             ['', ''],
             [f"Name: {supplier.name}", "Name: AGRA ROLLER FLOUR MILLS"],
-            [f"License No: {supplier.license_no}", "Address: Mathura Road Artoni Agra 282007"],
+            [f"License No: {supplier.license_no}", "Address: Mathura Road Artoni,\nAgra - 282007"],
             [f"Phone: {supplier.phone or 'N/A'}", "Phone: -"],
             [f"GST No: {supplier.gst_no or 'N/A'}", "Email: agraroller@gmail.com"],
             [f"Address: {supplier.address or 'N/A'}", "GST No: 09AABCR2102C123"],

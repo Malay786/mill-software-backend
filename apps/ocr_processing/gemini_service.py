@@ -1,26 +1,31 @@
 """
-Gemini AI Service for OCR processing
+Vertex AI Gemini Service for OCR processing
 """
 import json
 import base64
 from typing import Dict, Any, Optional
-import google.generativeai as genai
+from google.cloud import aiplatform
+from vertexai.preview.generative_models import GenerativeModel, Part
+import vertexai
 from django.conf import settings
 from PIL import Image
 import io
 
 
 class GeminiOCRService:
-    """Service class for processing documents using Gemini AI"""
-    
+    """Service class for processing documents using Vertex AI Gemini"""
+
     def __init__(self):
-        # Configure Gemini API
-        api_key = getattr(settings, 'GEMINI_API_KEY', None)
-        if not api_key:
-            raise ValueError("GEMINI_API_KEY not found in settings")
-        
-        genai.configure(api_key=api_key)
-        self.model = genai.GenerativeModel('gemini-1.5-flash')
+        # Configure Vertex AI
+        project_id = getattr(settings, 'GOOGLE_CLOUD_PROJECT_ID', None)
+        location = getattr(settings, 'GOOGLE_CLOUD_LOCATION', 'us-central1')
+
+        if not project_id:
+            raise ValueError("GOOGLE_CLOUD_PROJECT_ID not found in settings")
+
+        # Initialize Vertex AI
+        vertexai.init(project=project_id, location=location)
+        self.model = GenerativeModel('gemini-1.5-flash')
     
     def process_bill_document(self, image_file) -> Dict[str, Any]:
         """
@@ -770,8 +775,16 @@ Return the document_type field in your JSON response.
             else:
                 image = image_data
             
-            # Generate response using Gemini
-            response = self.model.generate_content([prompt, image])
+            # Convert PIL Image to bytes for Vertex AI
+            img_byte_arr = io.BytesIO()
+            image.save(img_byte_arr, format='PNG')
+            img_byte_arr = img_byte_arr.getvalue()
+
+            # Create image part for Vertex AI
+            image_part = Part.from_data(img_byte_arr, mime_type='image/png')
+
+            # Generate response using Vertex AI Gemini
+            response = self.model.generate_content([prompt, image_part])
             
             # Parse JSON response
             response_text = response.text.strip()

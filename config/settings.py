@@ -168,8 +168,12 @@ CORS_ALLOW_CREDENTIALS = True
 # Custom User Model
 AUTH_USER_MODEL = 'users.User'
 
-# Gemini AI Configuration
-GEMINI_API_KEY = config('GEMINI_API_KEY', default='')
+# Google Cloud Vertex AI Configuration
+GOOGLE_CLOUD_PROJECT_ID = config('GOOGLE_CLOUD_PROJECT_ID', default='')
+GOOGLE_CLOUD_LOCATION = config('GOOGLE_CLOUD_LOCATION', default='us-central1')
+
+# Google Cloud credentials path (optional - can use default credentials)
+GOOGLE_APPLICATION_CREDENTIALS = config('GOOGLE_APPLICATION_CREDENTIALS', default='')
 
 # Media files configuration (for document uploads)
 MEDIA_URL = '/media/'

@@ -224,7 +224,7 @@ You are an advanced OCR + structured data extraction assistant. Your role is to 
 Analyze the document and identify which type it is from the following options:
 
 1. **Bill/Bill of Supply**:
-   - Look for: "Bill", "Invoice", "बिल", "Bill of Supply"
+   - Look for: "Bill", "बिल", "Bill of Supply"
    - If found → document_type: "Bill" (or "Bill of Supply" if specifically mentioned)
 
 2. **9R Document (Prapatra-9)**:
@@ -406,7 +406,7 @@ You are an advanced OCR and information extraction assistant. Your role is to re
 Analyze the document and identify which type it is from the following options:
 
 1. **Bill/Bill of Supply**:
-   - Look for: "Bill", "Invoice", "बिल", "Bill of Supply"
+   - Look for: "Bill", "बिल", "Bill of Supply"
    - If found → document_type: "Bill" (or "Bill of Supply" if specifically mentioned)
 
 2. **9R Document (Prapatra-9)**:
@@ -559,7 +559,7 @@ Provide an overall confidence score (integer from 0-100) for the extraction base
 Analyze the document and identify which type it is from the following options:
 
 1. **Bill/Bill of Supply**:
-   - Look for: "Bill", "Invoice", "बिल", "Bill of Supply"
+   - Look for: "Bill", "बिल", "Bill of Supply"
    - If found → document_type: "Bill" (or "Bill of Supply" if specifically mentioned)
 
 2. **9R Document (Prapatra-9)**:
@@ -729,7 +729,7 @@ Adhere strictly to the requested data types and formats. All text fields must be
 Analyze the document and identify which type it is from the following options:
 
 1. **Bill/Bill of Supply**:
-   - Look for: "Bill", "Invoice", "बिल", "Bill of Supply"
+   - Look for: "Bill", "बिल", "Bill of Supply"
    - If found → document_type: "Bill" (or "Bill of Supply" if specifically mentioned)
 
 2. **9R Document (Prapatra-9)**:

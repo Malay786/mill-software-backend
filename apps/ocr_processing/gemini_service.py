@@ -25,7 +25,7 @@ class GeminiOCRService:
 
         # Initialize Vertex AI
         vertexai.init(project=project_id, location=location)
-        self.model = GenerativeModel('gemini-1.5-flash')
+        self.model = GenerativeModel('gemini-2.5-pro')
     
     def process_bill_document(self, image_file) -> Dict[str, Any]:
         """

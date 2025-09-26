@@ -181,28 +181,46 @@ class PurchaseOrderInvoiceGenerator:
         
         # Create a table for party details
         supplier = purchase_order.supplier
-        
+
+        # Create paragraph style for wrapping text in table cells
+        cell_style = ParagraphStyle(
+            'CellText',
+            parent=self.normal_style,
+            fontSize=8,
+            spaceAfter=2,
+            wordWrap='CJK'
+        )
+
+        # Format supplier address with proper wrapping
+        supplier_address = supplier.address or 'N/A'
+        if len(supplier_address) > 50:  # If address is long, add line breaks
+            # Split long addresses at comma or after certain length
+            import textwrap
+            wrapped_address = textwrap.fill(supplier_address, width=40, break_long_words=False)
+        else:
+            wrapped_address = supplier_address
+
         party_data = [
-            ['SUPPLIER DETAILS', 'COMPANY DETAILS'],
+            [Paragraph('SUPPLIER DETAILS', self.bold_style), Paragraph('COMPANY DETAILS', self.bold_style)],
             ['', ''],
-            [f"Name: {supplier.name}", "Name: AGRA ROLLER FLOUR MILLS"],
-            [f"License No: {supplier.license_no}", "Address: Mathura Road Artoni,\nAgra - 282007"],
-            [f"Phone: {supplier.phone or 'N/A'}", "Phone: -"],
-            [f"GST No: {supplier.gst_no or 'N/A'}", "Email: agraroller@gmail.com"],
-            [f"Address: {supplier.address or 'N/A'}", "GST No: 09AABCR2102C123"],
-            [f"Mandi Samiti: {supplier.mandi_samiti_name or 'N/A'}", "PAN: AABCR2102C"]
+            [Paragraph(f"Name: {supplier.name}", cell_style), Paragraph("Name: AGRA ROLLER FLOUR MILLS", cell_style)],
+            [Paragraph(f"License No: {supplier.license_no}", cell_style), Paragraph("Address: Mathura Road Artoni,<br/>Agra - 282007", cell_style)],
+            [Paragraph(f"Phone: {supplier.phone or 'N/A'}", cell_style), Paragraph("Phone: -", cell_style)],
+            [Paragraph(f"GST No: {supplier.gst_no or 'N/A'}", cell_style), Paragraph("Email: agraroller@gmail.com", cell_style)],
+            [Paragraph(f"Address: {wrapped_address}", cell_style), Paragraph("GST No: 09AABCR2102C123", cell_style)],
+            [Paragraph(f"Mandi Samiti: {supplier.mandi_samiti_name or 'N/A'}", cell_style), Paragraph("PAN: AABCR2102C", cell_style)]
         ]
-        
-        # Create table
-        party_table = Table(party_data, colWidths=[3.5*inch, 3.5*inch])
+
+        # Create table with proper column widths
+        party_table = Table(party_data, colWidths=[3.3*inch, 3.3*inch])
         party_table.setStyle(TableStyle([
             ('ALIGN', (0, 0), (-1, -1), 'LEFT'),
             ('VALIGN', (0, 0), (-1, -1), 'TOP'),
             ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
             ('FONTSIZE', (0, 0), (-1, 0), 10),
-            ('FONTSIZE', (0, 1), (-1, -1), 8),
             ('BOTTOMPADDING', (0, 0), (-1, 0), 6),
-            ('BOTTOMPADDING', (0, 1), (-1, -1), 3),
+            ('BOTTOMPADDING', (0, 1), (-1, -1), 4),
+            ('TOPPADDING', (0, 1), (-1, -1), 4),
             ('BACKGROUND', (0, 0), (-1, 0), colors.lightgrey),
             ('GRID', (0, 0), (-1, -1), 1, colors.black),
             ('ROWBACKGROUNDS', (0, 1), (-1, -1), [colors.white, colors.lightgrey]),

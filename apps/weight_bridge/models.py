@@ -506,10 +506,10 @@ class WeightBridgeDeduction(models.Model):
             else:
                 # Fallback to default factors if no broker found
                 dalali_factor = Decimal('6.00')
-                bank_commission_factor = Decimal('0.175')
+                bank_commission_factor = Decimal('0.001750')
         except Exception:
             dalali_factor = Decimal('6.00')
-            bank_commission_factor = Decimal('0.175')
+            bank_commission_factor = Decimal('0.001750')
         
         # Auto-calculate amounts based on respective factors
         bill_weight = self.weight_entry.bill_weight or Decimal('0.00')
@@ -651,7 +651,7 @@ class WeightBridgeDeduction(models.Model):
                 if broker:
                     bank_commission_factor = broker.bank_commission_factor
                 else:
-                    bank_commission_factor = Decimal('0.175')
+                    bank_commission_factor = Decimal('0.001750')
             
             # Get bill amount
             bill_amount = self.weight_entry.bill_amount or Decimal('0.00')

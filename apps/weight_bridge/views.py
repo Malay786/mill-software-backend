@@ -1239,13 +1239,19 @@ class WeightBridgeEntryViewSet(viewsets.ModelViewSet):
                     status=status.HTTP_403_FORBIDDEN
                 )
 
-            # Get all weight bridge entries with related data
+            # Get PO numbers created by this broker
+            broker_po_numbers = PurchaseOrder.objects.filter(
+                created_by=request.user
+            ).values_list('po_no', flat=True)
+
+            # Get weight bridge entries with related data, filtered by broker's POs
             queryset = WeightBridgeEntry.objects.select_related(
                 'supplier'
             ).prefetch_related(
                 'deduction__bardana_deductions'
             ).filter(
-                deduction__isnull=False  # Only entries with deductions
+                deduction__isnull=False,  # Only entries with deductions
+                po_no__in=broker_po_numbers  # Only POs created by this broker
             ).order_by('-entry_time')
 
             # Apply filters if provided

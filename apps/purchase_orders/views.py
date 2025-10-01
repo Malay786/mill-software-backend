@@ -167,11 +167,11 @@ class PurchaseOrderViewSet(viewsets.ModelViewSet):
     
     @action(detail=True, methods=['patch', 'put'], url_path='status')
     def update_status(self, request, pk=None):
-        """Update purchase order status - admin only."""
-        # Check if user is admin
-        if request.user.role != 'ADMIN':
+        """Update purchase order status - admin or accountant only."""
+        # Check if user is admin or accountant
+        if request.user.role not in ['ADMIN', 'ACCOUNTANT']:
             return Response(
-                {"error": "Only admins can update purchase order status"}, 
+                {"error": "Only admins and accountants can update purchase order status"}, 
                 status=status.HTTP_403_FORBIDDEN
             )
         
@@ -192,11 +192,11 @@ class PurchaseOrderViewSet(viewsets.ModelViewSet):
     
     @action(detail=True, methods=['patch'], url_path='complete')
     def complete_po(self, request, pk=None):
-        """Complete purchase order - admin only."""
-        # Check if user is admin
-        if request.user.role != 'ADMIN':
+        """Complete purchase order - admin or accountant only."""
+        # Check if user is admin or accountant
+        if request.user.role not in ['ADMIN', 'ACCOUNTANT']:
             return Response(
-                {"error": "Only admins can complete purchase orders"}, 
+                {"error": "Only admins and accountants can complete purchase orders"}, 
                 status=status.HTTP_403_FORBIDDEN
             )
         
@@ -471,11 +471,11 @@ class PurchaseOrderViewSet(viewsets.ModelViewSet):
 
     @action(detail=False, methods=['patch'], url_path='complete/(?P<po_no>[^/.]+)')
     def complete_po_by_number(self, request, po_no=None):
-        """Complete purchase order by PO number - admin only."""
-        # Check if user is admin
-        if request.user.role != 'ADMIN':
+        """Complete purchase order by PO number - admin or accountant only."""
+        # Check if user is admin or accountant
+        if request.user.role not in ['ADMIN', 'ACCOUNTANT']:
             return Response(
-                {"error": "Only admins can complete purchase orders"}, 
+                {"error": "Only admins and accountants can complete purchase orders"}, 
                 status=status.HTTP_403_FORBIDDEN
             )
         
@@ -561,11 +561,11 @@ class PurchaseOrderViewSet(viewsets.ModelViewSet):
 
     @action(detail=False, methods=['patch'], url_path='close/(?P<po_no>[^/.]+)')
     def close_po(self, request, po_no=None):
-        """Close a PO prematurely - admin only."""
-        # Check if user is admin
-        if request.user.role != 'ADMIN':
+        """Close a PO prematurely - admin or accountant only."""
+        # Check if user is admin or accountant
+        if request.user.role not in ['ADMIN', 'ACCOUNTANT']:
             return Response(
-                {"error": "Only admins can close purchase orders"}, 
+                {"error": "Only admins and accountants can close purchase orders"}, 
                 status=status.HTTP_403_FORBIDDEN
             )
         

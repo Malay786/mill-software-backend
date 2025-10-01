@@ -1357,10 +1357,10 @@ class WeightBridgeEntryViewSet(viewsets.ModelViewSet):
             # Get the weight bridge entry
             weight_entry = self.get_object()
             
-            # Check if user is admin
-            if request.user.role != 'ADMIN':
+            # Check if user is admin or accountant
+            if request.user.role not in ['ADMIN', 'ACCOUNTANT']:
                 return Response(
-                    {"error": "Only admins can update bal sauda"},
+                    {"error": "Only admins and accountants can update bal sauda"},
                     status=status.HTTP_403_FORBIDDEN
                 )
             

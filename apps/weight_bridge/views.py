@@ -1318,7 +1318,7 @@ class WeightBridgeEntryViewSet(viewsets.ModelViewSet):
                     'po_number': entry.po_no,
                     'supplier_name': entry.supplier.name,
                     'po_date': po_date,
-                    'receive_date': delivery_date,
+                    'receive_date': entry.entry_time.date().isoformat() if entry.entry_time else None,
                     # Renamed deduction fields
                     'd1': float(entry.deduction.dalali_amount) if entry.deduction else 0.0,  # Dalali
                     'd2': float(entry.deduction.quality_deduction) if entry.deduction else 0.0,  # Quality

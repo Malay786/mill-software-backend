@@ -1220,11 +1220,127 @@ class WeightBridgeEntryViewSet(viewsets.ModelViewSet):
                 'count': len(entries_data),
                 'results': entries_data
             })
-            
+
         except Exception as e:
             logger.error(f"Error in all_with_deductions_and_po: {str(e)}")
             return Response(
                 {"error": f"Error retrieving data: {str(e)}"},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+
+    @action(detail=False, methods=['get'])
+    def broker_deductions(self, request):
+        """Get deduction data for broker view with renamed fields (D1-D9)."""
+        try:
+            # Check if user is a broker
+            if request.user.role != 'BROKER':
+                return Response(
+                    {"error": "Only brokers can access this endpoint"},
+                    status=status.HTTP_403_FORBIDDEN
+                )
+
+            # Get all weight bridge entries with related data
+            queryset = WeightBridgeEntry.objects.select_related(
+                'supplier'
+            ).prefetch_related(
+                'deduction__bardana_deductions'
+            ).filter(
+                deduction__isnull=False  # Only entries with deductions
+            ).order_by('-entry_time')
+
+            # Apply filters if provided
+            vehicle_no = request.query_params.get('vehicle_no')
+            if vehicle_no:
+                queryset = queryset.filter(vehicle_no__icontains=vehicle_no)
+
+            supplier_id = request.query_params.get('supplier_id')
+            if supplier_id:
+                queryset = queryset.filter(supplier_id=supplier_id)
+
+            po_no = request.query_params.get('po_no')
+            if po_no:
+                queryset = queryset.filter(po_no__icontains=po_no)
+
+            date_from = request.query_params.get('date_from')
+            if date_from:
+                try:
+                    date_from = datetime.strptime(date_from, '%Y-%m-%d').date()
+                    queryset = queryset.filter(entry_time__date__gte=date_from)
+                except ValueError:
+                    return Response(
+                        {"error": "Invalid date_from format. Use YYYY-MM-DD"},
+                        status=status.HTTP_400_BAD_REQUEST
+                    )
+
+            date_to = request.query_params.get('date_to')
+            if date_to:
+                try:
+                    date_to = datetime.strptime(date_to, '%Y-%m-%d').date()
+                    queryset = queryset.filter(entry_time__date__lte=date_to)
+                except ValueError:
+                    return Response(
+                        {"error": "Invalid date_to format. Use YYYY-MM-DD"},
+                        status=status.HTTP_400_BAD_REQUEST
+                    )
+
+            # Get unique PO numbers from the queryset
+            po_numbers = list(queryset.values_list('po_no', flat=True).distinct())
+            po_numbers = [po for po in po_numbers if po]  # Remove None/empty values
+
+            # Get purchase order data
+            purchase_orders = {}
+            if po_numbers:
+                pos = PurchaseOrder.objects.filter(po_no__in=po_numbers).select_related('supplier', 'created_by')
+                for po in pos:
+                    purchase_orders[po.po_no] = {
+                        'po_date': po.po_date.isoformat() if po.po_date else None,
+                        'delivery_date': po.delivery_date.isoformat() if po.delivery_date else None,
+                    }
+
+            # Prepare response data with only required fields
+            entries_data = []
+            for entry in queryset:
+                # Get PO date from purchase order
+                po_date = None
+                delivery_date = None
+                if entry.po_no and entry.po_no in purchase_orders:
+                    po_data = purchase_orders[entry.po_no]
+                    po_date = po_data['po_date']
+                    delivery_date = po_data['delivery_date']
+
+                entry_data = {
+                    'po_number': entry.po_no,
+                    'supplier_name': entry.supplier.name,
+                    'po_date': po_date,
+                    'receive_date': delivery_date,
+                    # Renamed deduction fields
+                    'd1': float(entry.deduction.dalali_amount) if entry.deduction else 0.0,  # Dalali
+                    'd2': float(entry.deduction.quality_deduction) if entry.deduction else 0.0,  # Quality
+                    'd3': float(entry.deduction.variation_deduction_amount) if entry.deduction else 0.0,  # Variation
+                    'd4': float(entry.deduction.tds_amount) if entry.deduction else 0.0,  # TDS
+                    'd5': float(entry.deduction.labour_amount) if entry.deduction else 0.0,  # Labour Charges
+                    'd6': float(entry.deduction.bardana_deduction) if entry.deduction else 0.0,  # Bardana Deduction
+                    'd7': float(entry.deduction.bill_extra) if entry.deduction else 0.0,  # Bill Extra
+                    'd8': float(entry.deduction.cd1_percentage_amount) if entry.deduction else 0.0,  # CD
+                    'd9': float(entry.deduction.bank_commission) if entry.deduction else 0.0,  # Bank Commission
+                }
+
+                entries_data.append(entry_data)
+
+            # Paginate results
+            page = self.paginate_queryset(entries_data)
+            if page is not None:
+                return self.get_paginated_response(page)
+
+            return Response({
+                'count': len(entries_data),
+                'results': entries_data
+            })
+
+        except Exception as e:
+            logger.error(f"Error in broker_deductions: {str(e)}")
+            return Response(
+                {"error": f"Error retrieving deduction data: {str(e)}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
     

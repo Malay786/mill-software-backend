@@ -997,29 +997,33 @@ class WeightBridgeEntryViewSet(viewsets.ModelViewSet):
             po_no = request.query_params.get('po_no')
             if po_no:
                 queryset = queryset.filter(po_no__icontains=po_no)
-            
+
             date_from = request.query_params.get('date_from')
             if date_from:
                 try:
-                    date_from = datetime.strptime(date_from, '%Y-%m-%d').date()
-                    queryset = queryset.filter(entry_time__date__gte=date_from)
+                    date_from_naive = datetime.strptime(date_from, '%Y-%m-%d')
+                    date_from_aware = timezone.make_aware(date_from_naive, timezone.get_current_timezone())
+                    queryset = queryset.filter(entry_time__gte=date_from_aware)
                 except ValueError:
                     return Response(
                         {"error": "Invalid date_from format. Use YYYY-MM-DD"},
                         status=status.HTTP_400_BAD_REQUEST
                     )
-            
+
             date_to = request.query_params.get('date_to')
             if date_to:
                 try:
-                    date_to = datetime.strptime(date_to, '%Y-%m-%d').date()
-                    queryset = queryset.filter(entry_time__date__lte=date_to)
+                    date_to_naive = datetime.strptime(date_to, '%Y-%m-%d')
+                    date_to_aware = timezone.make_aware(date_to_naive, timezone.get_current_timezone())
+                    # Add one day and subtract one microsecond to include the entire day
+                    date_to_end = date_to_aware + timedelta(days=1) - timedelta(microseconds=1)
+                    queryset = queryset.filter(entry_time__lte=date_to_end)
                 except ValueError:
                     return Response(
                         {"error": "Invalid date_to format. Use YYYY-MM-DD"},
                         status=status.HTTP_400_BAD_REQUEST
                     )
-            
+
             truckout_status = request.query_params.get('truckout')
             if truckout_status is not None:
                 if truckout_status.lower() == 'true':

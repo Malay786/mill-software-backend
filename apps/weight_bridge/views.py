@@ -508,11 +508,10 @@ class WeightBridgeEntryViewSet(viewsets.ModelViewSet):
     
     @action(detail=False, methods=['get'])
     def qa_panel(self, request):
-        """Get weight bridge entries for QA panel (truckout=True and qa_status=False)."""
-        # Get entries that are trucked out but haven't passed QA yet
+        """Get weight bridge entries for QA panel (truckout=True)."""
+        # Get entries that are trucked out
         qa_entries = WeightBridgeEntry.objects.filter(
-            truckout=True,
-            qa_status=False
+            truckout=True
         ).select_related('supplier').order_by('-entry_time')
         
         # Apply filters if provided

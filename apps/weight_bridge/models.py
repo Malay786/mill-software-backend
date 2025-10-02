@@ -674,13 +674,16 @@ class WeightBridgeDeduction(models.Model):
             if self.op_inop == 'inop':
                 # INOP: bill_amount * 5%
                 tds_amount = bill_amount * Decimal('0.05')
-            else:
+            elif self.op_inop == 'op':
                 # OP: bill_amount * 0.10%
                 tds_amount = bill_amount * Decimal('0.0010')
-            
+            else:
+                # No op_inop status set: TDS = 0
+                return Decimal('0.00')
+
             # Always round UP to the next whole number (ceiling function)
             tds_amount = tds_amount.quantize(Decimal('1'), rounding='ROUND_CEILING')
-            
+
             return tds_amount
             
         except Exception:

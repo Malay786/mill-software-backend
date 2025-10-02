@@ -67,7 +67,7 @@ class WeightBridgeDeductionAdmin(admin.ModelAdmin):
     list_display = [
         'deduction_id', 'weight_entry', 'op_inop', 'total_deduction_amount',
         'quality_deduction', 'bardana_deduction', 'bal_sauda', 'bill_extra',
-        'dalali_amount', 'labour_amount', 'created_at'
+        'dalali_amount', 'labour_amount', 'bank_commission', 'created_at'
     ]
     list_filter = ['created_at', 'weight_entry__supplier', 'op_inop']
     search_fields = ['weight_entry__vehicle_no', 'weight_entry__supplier__name']
@@ -87,7 +87,7 @@ class WeightBridgeDeductionAdmin(admin.ModelAdmin):
             'fields': ('total_deduction_amount', 'dalali_amount', 'labour_amount', 'hecto_litre_weight')
         }),
         ('Other Deductions', {
-            'fields': ('variation', 'variation_deduction_amount', 'tds_amount', 'cd1_percentage_amount')
+            'fields': ('variation', 'variation_deduction_amount', 'tds_amount', 'cd1_percentage_amount', 'bank_commission')
         }),
         ('Timestamps', {
             'fields': ('created_at', 'updated_at'),

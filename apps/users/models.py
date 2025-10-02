@@ -213,7 +213,7 @@ class Broker(models.Model):
     bank_commission_factor = models.DecimalField(
         max_digits=10,
         decimal_places=6,
-        default=Decimal('0.175'),
+        default=Decimal('0.001750'),
         validators=[MinValueValidator(Decimal('0.00'))],
         help_text="Bank commission factor for this broker (up to 6 decimal places, default: 0.175)"
     )

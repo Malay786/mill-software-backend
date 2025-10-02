@@ -1434,6 +1434,70 @@ class WeightBridgeEntryViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
+    @action(detail=False, methods=['post'])
+    def bulk_update_op_inop(self, request):
+        """Bulk update op_inop status for weight bridge entries based on entry IDs and status."""
+        try:
+            # Get the updates from request
+            updates = request.data.get('updates', [])
+            # updates format: [{"entry_id": "xxx", "op_inop": "op"/"inop"}, ...]
+
+            if not updates:
+                return Response(
+                    {"error": "updates list is required"},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+
+            updated_count = 0
+            errors = []
+
+            for update_item in updates:
+                entry_id = update_item.get('entry_id')
+                op_inop = update_item.get('op_inop')
+
+                if not entry_id or not op_inop:
+                    errors.append(f"Missing entry_id or op_inop for item: {update_item}")
+                    continue
+
+                if op_inop not in ['op', 'inop']:
+                    errors.append(f"Invalid op_inop value '{op_inop}' for entry {entry_id}")
+                    continue
+
+                try:
+                    # Get the weight entry
+                    weight_entry = WeightBridgeEntry.objects.get(weight_entry_id=entry_id)
+
+                    # Check if deduction exists
+                    if hasattr(weight_entry, 'deduction') and weight_entry.deduction:
+                        # Update the deduction's op_inop status
+                        weight_entry.deduction.op_inop = op_inop
+                        weight_entry.deduction.save()
+                        updated_count += 1
+                    else:
+                        errors.append(f"No deduction found for entry {entry_id}")
+
+                except WeightBridgeEntry.DoesNotExist:
+                    errors.append(f"Weight bridge entry not found: {entry_id}")
+                except Exception as e:
+                    errors.append(f"Error updating entry {entry_id}: {str(e)}")
+
+            response_data = {
+                "message": f"Successfully updated {updated_count} entries",
+                "updated_count": updated_count,
+            }
+
+            if errors:
+                response_data["errors"] = errors
+
+            return Response(response_data, status=status.HTTP_200_OK)
+
+        except Exception as e:
+            logger.error(f"Error in bulk update op_inop: {str(e)}")
+            return Response(
+                {"error": f"Error updating op_inop status: {str(e)}"},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+
 
 class DeductionConfigViewSet(viewsets.ModelViewSet):
     """ViewSet for deduction configuration."""

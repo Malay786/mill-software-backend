@@ -1703,7 +1703,7 @@ class WeightBridgeDeductionViewSet(viewsets.ModelViewSet):
                 # Create the main deduction with admin-provided values
                 deduction_data = {
                     'weight_entry': weight_entry,
-                    'op_inop': serializer.validated_data.get('op_inop', 'op'),  # Allow admin to set this
+                    'op_inop': serializer.validated_data.get('op_inop'),  # No default - will be None if not provided
                     'hecto_litre_weight': None  # Default to None
                 }
                 

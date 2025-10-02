@@ -145,7 +145,7 @@ class PurchaseOrderInvoiceGenerator:
         company_address = [
             "Mathura Road Artoni,<br/>Agra - 282007",
             "Email: agraroller@gmail.com",
-            "GST No: 09AABCR2102C123 | PAN: AABCR2102C"
+            "GST No: 09AABCR2102C1Z3 | PAN: AABCR2102C"
         ]
 
         for line in company_address:
@@ -207,7 +207,7 @@ class PurchaseOrderInvoiceGenerator:
             [Paragraph(f"License No: {supplier.license_no}", cell_style), Paragraph("Address: Mathura Road Artoni,<br/>Agra - 282007", cell_style)],
             [Paragraph(f"Phone: {supplier.phone or 'N/A'}", cell_style), Paragraph("Phone: -", cell_style)],
             [Paragraph(f"GST No: {supplier.gst_no or 'N/A'}", cell_style), Paragraph("Email: agraroller@gmail.com", cell_style)],
-            [Paragraph(f"Address: {wrapped_address}", cell_style), Paragraph("GST No: 09AABCR2102C123", cell_style)],
+            [Paragraph(f"Address: {wrapped_address}", cell_style), Paragraph("GST No: 09AABCR2102C1Z3", cell_style)],
             [Paragraph(f"Mandi Samiti: {supplier.mandi_samiti_name or 'N/A'}", cell_style), Paragraph("PAN: AABCR2102C", cell_style)]
         ]
 

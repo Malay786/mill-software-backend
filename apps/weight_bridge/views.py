@@ -8,9 +8,7 @@ from django.utils import timezone
 from datetime import datetime, timedelta
 from decimal import Decimal
 import logging
-import re
-import csv
-from django.http import FileResponse, HttpResponse
+from django.http import FileResponse
 from django.conf import settings
 from pathlib import Path
 
@@ -1433,68 +1431,6 @@ class WeightBridgeEntryViewSet(viewsets.ModelViewSet):
             logger.error(f"Error updating bal sauda: {str(e)}")
             return Response(
                 {"error": f"Error updating bal sauda: {str(e)}"},
-                status=status.HTTP_500_INTERNAL_SERVER_ERROR
-            )
-
-    @action(detail=False, methods=['post'])
-    def download_pan_csv(self, request):
-        """Download PAN numbers extracted from GST for given weight bridge entry IDs."""
-        def extract_pan_from_gst(gst_no):
-            """Extract PAN number from GST number using regex pattern."""
-            if not gst_no:
-                return ""
-            pattern = r"[A-Z]{5}[0-9]{4}[A-Z]{1}"
-            result = re.findall(pattern, gst_no)
-            return result[0] if result else ""
-
-        try:
-            # Get entry IDs from request
-            entry_ids = request.data.get('entry_ids', [])
-
-            if not entry_ids:
-                return Response(
-                    {"error": "entry_ids list is required"},
-                    status=status.HTTP_400_BAD_REQUEST
-                )
-
-            # Fetch weight bridge entries with supplier info
-            entries = WeightBridgeEntry.objects.filter(
-                weight_entry_id__in=entry_ids
-            ).select_related('supplier').order_by('entry_time')
-
-            if not entries.exists():
-                return Response(
-                    {"error": "No entries found for the given IDs"},
-                    status=status.HTTP_404_NOT_FOUND
-                )
-
-            # Create CSV response
-            response = HttpResponse(content_type='text/csv')
-            response['Content-Disposition'] = f'attachment; filename="pan_numbers_{datetime.now().strftime("%Y%m%d_%H%M%S")}.csv"'
-
-            writer = csv.writer(response)
-            writer.writerow(['Sr.No', 'Supplier Name', 'GST Number', 'PAN Number', 'Vehicle No', 'PO No', 'Entry Time'])
-
-            for index, entry in enumerate(entries, start=1):
-                gst_no = entry.supplier.gst_no if entry.supplier else ""
-                pan_no = extract_pan_from_gst(gst_no)
-
-                writer.writerow([
-                    index,
-                    entry.supplier.name if entry.supplier else "",
-                    gst_no,
-                    pan_no,
-                    entry.vehicle_no,
-                    entry.po_no or "",
-                    entry.entry_time.strftime('%Y-%m-%d %H:%M:%S') if entry.entry_time else ""
-                ])
-
-            return response
-
-        except Exception as e:
-            logger.error(f"Error downloading PAN CSV: {str(e)}")
-            return Response(
-                {"error": f"Error downloading PAN CSV: {str(e)}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
 

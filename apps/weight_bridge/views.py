@@ -1605,7 +1605,7 @@ class WeightBridgeDeductionViewSet(viewsets.ModelViewSet):
             
             if serializer.is_valid():
                 # Update main deduction fields
-                deduction.op_inop = serializer.validated_data.get('op_inop', deduction.op_inop)
+                
                 deduction.hecto_litre_weight = serializer.validated_data.get('hecto_litre_weight', deduction.hecto_litre_weight)
                 deduction.save()
                 
@@ -1838,7 +1838,6 @@ class WeightBridgeDeductionViewSet(viewsets.ModelViewSet):
                 # Create the main deduction with default values
                 deduction_data = {
                     'weight_entry': weight_entry,
-                    'op_inop': 'op',  # Default value
                     'hecto_litre_weight': None  # Default to None
                 }
                 

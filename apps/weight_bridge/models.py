@@ -398,6 +398,8 @@ class WeightBridgeDeduction(models.Model):
     op_inop = models.CharField(
         max_length=4,
         choices=OP_INOP_CHOICES,
+        null=True,
+        blank=True,
         help_text="OP/INOP status (admin only)"
     )
     

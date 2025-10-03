@@ -10,6 +10,8 @@ from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from django.http import HttpResponse
 from django.conf import settings
+from django.utils import timezone
+import pytz
 import os
 
 
@@ -238,12 +240,16 @@ class PurchaseOrderInvoiceGenerator:
         elements.append(Paragraph("ORDER SUMMARY", self.header_style))
         elements.append(Spacer(1, 3))
         
+        # Convert created_at to IST
+        ist = pytz.timezone('Asia/Kolkata')
+        created_at_ist = purchase_order.created_at.astimezone(ist)
+
         # Order summary table
         summary_data = [
             ['PO Number', purchase_order.po_no],
             ['PO Date', purchase_order.po_date.strftime("%B %d, %Y")],
             ['Created By', purchase_order.created_by.name],
-            ['Created On', purchase_order.created_at.strftime("%B %d, %Y at %I:%M %p")]
+            ['Created On', created_at_ist.strftime("%B %d, %Y at %I:%M %p IST")]
         ]
         
         # Create table

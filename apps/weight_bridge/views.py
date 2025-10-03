@@ -368,18 +368,33 @@ class WeightBridgeEntryViewSet(viewsets.ModelViewSet):
                 if 'extra_deductions' in request.data:
                     for extra_data in request.data['extra_deductions']:
                         try:
-                            extra_deduction = ExtraDeduction.objects.get(
-                                id=extra_data['id'],
-                                deduction=deduction
-                            )
-                            extra_deduction.deduction_percentage = Decimal(str(extra_data['deduction_percentage']))
-                            # Update no_of_bags if provided and user is admin
-                            if 'no_of_bags' in extra_data and request.user.role == 'ADMIN':
-                                extra_deduction.no_of_bags = int(extra_data['no_of_bags'])
-                            # Update deduction_amount if provided
-                            if 'deduction_amount' in extra_data:
-                                extra_deduction.deduction_amount = Decimal(str(extra_data['deduction_amount']))
-                            extra_deduction.save()
+                            # Check if this is an update (has valid ID) or create (no ID or empty ID)
+                            extra_id = extra_data.get('id', '')
+                            if extra_id:
+                                # Update existing extra deduction
+                                extra_deduction = ExtraDeduction.objects.get(
+                                    id=extra_id,
+                                    deduction=deduction
+                                )
+                                extra_deduction.deduction_percentage = Decimal(str(extra_data.get('deduction_percentage', 0)))
+                                # Update no_of_bags if provided and user is admin
+                                if 'no_of_bags' in extra_data and request.user.role == 'ADMIN':
+                                    extra_deduction.no_of_bags = int(extra_data['no_of_bags'])
+                                # Update remark if provided
+                                if 'remark' in extra_data:
+                                    extra_deduction.remark = extra_data['remark']
+                                # Update deduction_amount if provided
+                                if 'deduction_amount' in extra_data:
+                                    extra_deduction.deduction_amount = Decimal(str(extra_data['deduction_amount']))
+                                extra_deduction.save()
+                            else:
+                                # Create new extra deduction
+                                ExtraDeduction.objects.create(
+                                    deduction=deduction,
+                                    remark=extra_data.get('remark', ''),
+                                    deduction_percentage=Decimal(str(extra_data.get('deduction_percentage', 0))),
+                                    no_of_bags=int(extra_data.get('no_of_bags', 0))
+                                )
                         except (ExtraDeduction.DoesNotExist, KeyError):
                             continue
                 

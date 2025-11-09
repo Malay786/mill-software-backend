@@ -34,9 +34,11 @@ INSTALLED_APPS = [
     'apps.core',
     'apps.users',
     'apps.suppliers',
+    'apps.parties',
     'apps.products',
     'apps.purchase_orders',
     'apps.weight_bridge',
+    'apps.finished_goods',
     'apps.ocr_processing',
 ]
 
@@ -82,7 +84,7 @@ DATABASES = {
             'HOST': config('DB_HOST'),
             'PORT': config('DB_PORT'),
         }
-}
+    }
 
 # Password validation
 AUTH_PASSWORD_VALIDATORS = [

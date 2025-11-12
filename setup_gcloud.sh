@@ -96,3 +96,4 @@ echo "2. Test your setup by running your Django application"
 echo ""
 
 
+

@@ -376,6 +376,7 @@ class FinishedGoodsEntryViewSet(viewsets.ModelViewSet):
         
         entry_id = serializer.validated_data['entry_id']
         bill_image = serializer.validated_data['bill_image']
+        bilti_image = serializer.validated_data.get('bilti_image')
         
         try:
             # Get the entry
@@ -400,6 +401,25 @@ class FinishedGoodsEntryViewSet(viewsets.ModelViewSet):
                     status=status.HTTP_500_INTERNAL_SERVER_ERROR
                 )
             
+            # Save bilti image if provided
+            bilti_save_result = None
+            if bilti_image:
+                bilti_doc_type = 'bilti'
+                bilti_save_result = image_storage_service.save_image(
+                    entry_id_str,
+                    bilti_doc_type,
+                    bilti_image
+                )
+                
+                if not bilti_save_result['success']:
+                    return Response(
+                        {
+                            'success': False,
+                            'error': f"Failed to save bilti image: {bilti_save_result.get('error', 'Unknown error')}"
+                        },
+                        status=status.HTTP_500_INTERNAL_SERVER_ERROR
+                    )
+            
             # Update entry with all details
             entry.loaded_weight = serializer.validated_data['loaded_weight']
             entry.party_id = serializer.validated_data['party']
@@ -409,6 +429,12 @@ class FinishedGoodsEntryViewSet(viewsets.ModelViewSet):
             entry.bag_20kg_count = serializer.validated_data['bag_20kg_count']
             entry.bill_image_path = save_result['file_path']
             entry.bill_image_storage_type = save_result['storage_type']
+            
+            # Update bilti image fields if bilti image was uploaded
+            if bilti_save_result:
+                entry.bilti_image_path = bilti_save_result['file_path']
+                entry.bilti_image_storage_type = bilti_save_result['storage_type']
+            
             entry.is_loaded = True
             entry.departure_time = timezone.now()
             entry.save()
@@ -533,6 +559,205 @@ class FinishedGoodsEntryViewSet(viewsets.ModelViewSet):
                     },
                     status=status.HTTP_404_NOT_FOUND
                 )
+    
+    @action(detail=True, methods=['get'], url_path='download-pdf')
+    def download_pdf(self, request, pk=None):
+        """
+        Generate and download a PDF containing bill and bilti images for a finished goods entry.
+        """
+        from django.http import FileResponse
+        from reportlab.pdfgen import canvas
+        from reportlab.lib.pagesizes import A4
+        from reportlab.lib.utils import ImageReader
+        from PIL import Image
+        import tempfile
+        import os
+        from pathlib import Path
+        from django.conf import settings
+        import io
+        
+        try:
+            entry = self.get_object()
+            entry_id = str(entry.entry_id)
+            
+            # Check if entry has bill image
+            if not entry.bill_image_path:
+                return Response(
+                    {
+                        'success': False,
+                        'error': 'No bill image found for this entry'
+                    },
+                    status=status.HTTP_404_NOT_FOUND
+                )
+            
+            # Create a temporary PDF file
+            pdf_buffer = io.BytesIO()
+            c = canvas.Canvas(pdf_buffer, pagesize=A4)
+            width, height = A4
+            
+            # Add title page
+            c.setFont("Helvetica-Bold", 18)
+            c.drawString(50, height - 80, "Finished Goods Truck Out")
+            c.setFont("Helvetica", 12)
+            c.drawString(50, height - 110, f"Entry ID: {entry_id}")
+            c.drawString(50, height - 130, f"Vehicle No: {entry.vehicle_no}")
+            party_name = entry.party.particulars if entry.party else 'N/A'
+            c.drawString(50, height - 150, f"Party: {party_name}")
+            c.drawString(50, height - 170, f"Bill Weight: {entry.bill_weight or 'N/A'} kg")
+            c.drawString(50, height - 190, f"Generated: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
+            
+            # Helper function to get image from S3 or local
+            def get_image_data(image_path, storage_type):
+                if storage_type == 's3':
+                    try:
+                        import boto3
+                        s3_client = boto3.client(
+                            's3',
+                            aws_access_key_id=settings.AWS_ACCESS_KEY_ID,
+                            aws_secret_access_key=settings.AWS_SECRET_ACCESS_KEY,
+                            region_name=settings.AWS_S3_REGION_NAME
+                        )
+                        response = s3_client.get_object(
+                            Bucket=settings.AWS_STORAGE_BUCKET_NAME,
+                            Key=image_path
+                        )
+                        return io.BytesIO(response['Body'].read())
+                    except Exception as e:
+                        logger.error(f"Error fetching image from S3: {str(e)}")
+                        return None
+                else:
+                    # Local storage
+                    if os.path.isabs(image_path):
+                        file_path = image_path
+                    else:
+                        file_path = os.path.join(settings.MEDIA_ROOT, image_path)
+                    
+                    if os.path.exists(file_path):
+                        return file_path
+                    return None
+            
+            # Add bill image
+            c.showPage()  # New page for bill image
+            c.setFont("Helvetica-Bold", 16)
+            c.drawString(50, height - 50, "Bill Image")
+            
+            bill_image_data = get_image_data(entry.bill_image_path, entry.bill_image_storage_type)
+            if bill_image_data:
+                try:
+                    img = Image.open(bill_image_data)
+                    img_width, img_height = img.size
+                    
+                    # Calculate scaling to fit page (with margins)
+                    max_width = width - 100
+                    max_height = height - 150
+                    scale = min(max_width / img_width, max_height / img_height)
+                    
+                    new_width = img_width * scale
+                    new_height = img_height * scale
+                    
+                    # Center the image
+                    x = (width - new_width) / 2
+                    y = height - 100 - new_height
+                    
+                    img_reader = ImageReader(img)
+                    c.drawImage(img_reader, x, y, width=new_width, height=new_height)
+                except Exception as e:
+                    logger.error(f"Error adding bill image to PDF: {str(e)}")
+                    c.drawString(50, height - 100, f"Error loading bill image: {str(e)}")
+            else:
+                c.drawString(50, height - 100, "Bill image not found")
+            
+            # Add bilti image if available
+            if entry.bilti_image_path:
+                c.showPage()  # New page for bilti image
+                c.setFont("Helvetica-Bold", 16)
+                c.drawString(50, height - 50, "Bilti Image")
+                
+                bilti_image_data = get_image_data(entry.bilti_image_path, entry.bilti_image_storage_type)
+                if bilti_image_data:
+                    try:
+                        img = Image.open(bilti_image_data)
+                        img_width, img_height = img.size
+                        
+                        # Calculate scaling to fit page (with margins)
+                        max_width = width - 100
+                        max_height = height - 150
+                        scale = min(max_width / img_width, max_height / img_height)
+                        
+                        new_width = img_width * scale
+                        new_height = img_height * scale
+                        
+                        # Center the image
+                        x = (width - new_width) / 2
+                        y = height - 100 - new_height
+                        
+                        img_reader = ImageReader(img)
+                        c.drawImage(img_reader, x, y, width=new_width, height=new_height)
+                    except Exception as e:
+                        logger.error(f"Error adding bilti image to PDF: {str(e)}")
+                        c.drawString(50, height - 100, f"Error loading bilti image: {str(e)}")
+                else:
+                    c.drawString(50, height - 100, "Bilti image not found")
+            
+            # Save PDF
+            c.save()
+            
+            # Get PDF data
+            pdf_buffer.seek(0)
+            
+            # Check if using S3 - return presigned URL
+            if image_storage_service.use_s3:
+                try:
+                    # Upload PDF to S3
+                    pdf_key = f"finished_goods_pdfs/{entry_id}.pdf"
+                    image_storage_service.s3_client.put_object(
+                        Bucket=image_storage_service.bucket_name,
+                        Key=pdf_key,
+                        Body=pdf_buffer.getvalue(),
+                        ContentType='application/pdf'
+                    )
+                    
+                    # Generate presigned URL
+                    download_url = image_storage_service.s3_client.generate_presigned_url(
+                        'get_object',
+                        Params={'Bucket': image_storage_service.bucket_name, 'Key': pdf_key},
+                        ExpiresIn=3600  # 1 hour
+                    )
+                    
+                    return Response({
+                        'success': True,
+                        'download_url': download_url,
+                        'filename': f"finished_goods_{entry_id}.pdf"
+                    }, status=status.HTTP_200_OK)
+                except Exception as e:
+                    logger.error(f"Error uploading PDF to S3: {str(e)}")
+                    return Response({
+                        'success': False,
+                        'error': f'Failed to generate download URL: {str(e)}'
+                    }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+            else:
+                # Local storage - return file directly
+                response = FileResponse(pdf_buffer, content_type='application/pdf')
+                response['Content-Disposition'] = f'attachment; filename="finished_goods_{entry_id}.pdf"'
+                return response
+            
+        except FinishedGoodsEntry.DoesNotExist:
+            return Response(
+                {
+                    'success': False,
+                    'error': 'Entry not found'
+                },
+                status=status.HTTP_404_NOT_FOUND
+            )
+        except Exception as e:
+            logger.error(f"Error generating PDF for entry {pk}: {str(e)}")
+            return Response(
+                {
+                    'success': False,
+                    'error': f'Failed to generate PDF: {str(e)}'
+                },
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
     
     def handle_exception(self, exc):
         """Custom exception handling."""

@@ -98,3 +98,4 @@ echo "You can now use Vertex AI (Gemini API) services."
 echo ""
 
 
+

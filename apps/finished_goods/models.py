@@ -147,6 +147,21 @@ class FinishedGoodsEntry(models.Model):
         help_text="Storage type for bill image"
     )
     
+    # Bilti image storage
+    bilti_image_path = models.CharField(
+        max_length=500,
+        blank=True,
+        null=True,
+        help_text="Path to bilti image in S3 or local storage"
+    )
+    
+    bilti_image_storage_type = models.CharField(
+        max_length=10,
+        choices=[('s3', 'S3'), ('local', 'Local')],
+        default='local',
+        help_text="Storage type for bilti image"
+    )
+    
     # Timestamps
     created_at = models.DateTimeField(
         auto_now_add=True,

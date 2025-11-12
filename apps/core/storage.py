@@ -67,7 +67,7 @@ class ImageStorageService:
         """
         try:
             # Validate document type
-            valid_types = ['bill', '9r', 'gatepass', 'anugya', 'truck']
+            valid_types = ['bill', '9r', 'gatepass', 'anugya', 'truck', 'bilti']
             if doc_type not in valid_types:
                 return {
                     'success': False,

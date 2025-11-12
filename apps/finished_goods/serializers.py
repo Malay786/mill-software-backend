@@ -32,6 +32,8 @@ class FinishedGoodsEntrySerializer(serializers.ModelSerializer):
             'variance',
             'bill_image_path',
             'bill_image_storage_type',
+            'bilti_image_path',
+            'bilti_image_storage_type',
             'created_at',
             'updated_at'
         ]
@@ -44,7 +46,9 @@ class FinishedGoodsEntrySerializer(serializers.ModelSerializer):
             'net_weight',
             'variance',
             'bill_image_path',
-            'bill_image_storage_type'
+            'bill_image_storage_type',
+            'bilti_image_path',
+            'bilti_image_storage_type'
         ]
     
     def validate_vehicle_no(self, value):
@@ -301,6 +305,11 @@ class CompleteTruckOutSerializer(serializers.Serializer):
         required=True,
         help_text="Bill image file"
     )
+    bilti_image = serializers.ImageField(
+        required=False,
+        allow_null=True,
+        help_text="Bilti image file (optional)"
+    )
     
     def validate_entry_id(self, value):
         """Validate that entry exists and is not already loaded."""
@@ -344,6 +353,29 @@ class CompleteTruckOutSerializer(serializers.Serializer):
         """Validate bill image file."""
         if not value:
             raise serializers.ValidationError("Bill image is required.")
+        
+        # Check file extension
+        valid_extensions = ['jpg', 'jpeg', 'png', 'pdf']
+        file_extension = value.name.lower().split('.')[-1] if '.' in value.name else ''
+        
+        if file_extension not in valid_extensions:
+            raise serializers.ValidationError(
+                f"Invalid file format. Only {', '.join(valid_extensions)} are supported."
+            )
+        
+        # Check file size (max 10MB)
+        max_size = 10 * 1024 * 1024  # 10MB
+        if value.size > max_size:
+            raise serializers.ValidationError(
+                f"File size exceeds maximum allowed size of 10MB."
+            )
+        
+        return value
+    
+    def validate_bilti_image(self, value):
+        """Validate bilti image file if provided."""
+        if value is None:
+            return value
         
         # Check file extension
         valid_extensions = ['jpg', 'jpeg', 'png', 'pdf']
